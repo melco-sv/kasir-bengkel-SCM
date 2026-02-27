@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use App\Http\Requests\CustomerRequest;
@@ -35,10 +36,12 @@ class CustomerController extends Controller
     public function show(Customer $customer): Response
     {
         return Inertia::render('Customers/Show', [
-            'customer' => $customer->load('vehicles', 'sales' => fn($q) => $q->latest()->limit(10)),
+            'customer' => $customer->load([
+                'vehicles',
+                'sales' => fn($q) => $q->latest()->limit(10)
+            ]),
         ]);
     }
-
     public function update(CustomerRequest $request, Customer $customer): RedirectResponse
     {
         $customer->update($request->validated());

@@ -14,6 +14,7 @@ use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\VehicleController;
 use Illuminate\Support\Facades\Route;
 
+
 // Redirect root ke dashboard
 Route::redirect('/', '/dashboard');
 

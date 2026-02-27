@@ -5,9 +5,7 @@
                 @submit.prevent="submit"
                 class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5"
             >
-                <!-- Grid 2 col -->
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <!-- Kategori -->
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -36,7 +34,6 @@
                             {{ form.errors.category_id }}
                         </p>
                     </div>
-                    <!-- Kode -->
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -58,7 +55,6 @@
                     </div>
                 </div>
 
-                <!-- Nama -->
                 <div>
                     <label
                         class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -79,7 +75,6 @@
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    <!-- Satuan -->
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -92,7 +87,6 @@
                             class="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                     </div>
-                    <!-- Harga Jual -->
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -115,7 +109,6 @@
                             {{ form.errors.selling_price }}
                         </p>
                     </div>
-                    <!-- Stok Minimum -->
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -130,7 +123,148 @@
                     </div>
                 </div>
 
-                <!-- Gambar -->
+                <!-- STOK -->
+                <div
+                    class="border border-gray-200 rounded-xl p-4 bg-gray-50 space-y-4"
+                >
+                    <h3 class="text-sm font-semibold text-gray-700">
+                        Manajemen Stok
+                    </h3>
+
+                    <!-- Stok saat ini (hanya tampil saat edit) -->
+                    <div
+                        v-if="product"
+                        class="flex items-center gap-3 p-3 bg-white rounded-xl border border-gray-200"
+                    >
+                        <div class="flex-1">
+                            <p class="text-xs text-gray-500">Stok Saat Ini</p>
+                            <p
+                                class="text-xl font-bold"
+                                :class="
+                                    product.stock <= product.minimum_stock
+                                        ? 'text-red-500'
+                                        : 'text-gray-900'
+                                "
+                            >
+                                {{ product.stock }} {{ product.unit }}
+                            </p>
+                        </div>
+                        <div
+                            class="px-2.5 py-1 rounded-full text-xs font-medium"
+                            :class="
+                                product.stock === 0
+                                    ? 'bg-red-100 text-red-700'
+                                    : product.stock <= product.minimum_stock
+                                      ? 'bg-orange-100 text-orange-700'
+                                      : 'bg-green-100 text-green-700'
+                            "
+                        >
+                            {{
+                                product.stock === 0
+                                    ? "Habis"
+                                    : product.stock <= product.minimum_stock
+                                      ? "Menipis"
+                                      : "Aman"
+                            }}
+                        </div>
+                    </div>
+
+                    <!-- Tambah / Set stok -->
+                    <div v-if="product" class="space-y-3">
+                        <div class="flex gap-2">
+                            <button
+                                type="button"
+                                @click="stockMode = 'add'"
+                                class="flex-1 py-2 text-sm font-medium rounded-xl border-2 transition-all"
+                                :class="
+                                    stockMode === 'add'
+                                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                                        : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                                "
+                            >
+                                + Tambah Stok
+                            </button>
+                            <button
+                                type="button"
+                                @click="stockMode = 'set'"
+                                class="flex-1 py-2 text-sm font-medium rounded-xl border-2 transition-all"
+                                :class="
+                                    stockMode === 'set'
+                                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                                        : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                                "
+                            >
+                                Set Stok Manual
+                            </button>
+                        </div>
+
+                        <div v-if="stockMode === 'add'">
+                            <label class="block text-xs text-gray-500 mb-1.5"
+                                >Jumlah yang ditambahkan</label
+                            >
+                            <div class="flex items-center gap-2">
+                                <input
+                                    v-model.number="form.stock_adjustment"
+                                    type="number"
+                                    min="0"
+                                    placeholder="0"
+                                    class="flex-1 px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                                <div
+                                    class="px-3 py-2.5 bg-blue-50 text-blue-700 text-sm font-semibold rounded-xl border border-blue-200 whitespace-nowrap"
+                                >
+                                    →
+                                    {{
+                                        product.stock +
+                                        (form.stock_adjustment || 0)
+                                    }}
+                                    {{ product.unit }}
+                                </div>
+                            </div>
+                            <p class="text-xs text-gray-400 mt-1">
+                                Stok baru = {{ product.stock }} +
+                                {{ form.stock_adjustment || 0 }} =
+                                {{
+                                    product.stock + (form.stock_adjustment || 0)
+                                }}
+                            </p>
+                        </div>
+
+                        <div v-if="stockMode === 'set'">
+                            <label class="block text-xs text-gray-500 mb-1.5"
+                                >Set stok ke nilai tertentu</label
+                            >
+                            <input
+                                v-model.number="form.stock_set"
+                                type="number"
+                                min="0"
+                                placeholder="Masukkan jumlah stok..."
+                                class="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                            <p class="text-xs text-gray-400 mt-1">
+                                Stok akan diset langsung ke angka ini
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Stok awal (hanya saat tambah produk baru) -->
+                    <div v-else>
+                        <label class="block text-xs text-gray-500 mb-1.5"
+                            >Stok Awal</label
+                        >
+                        <input
+                            v-model.number="form.stock"
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            class="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <p class="text-xs text-gray-400 mt-1">
+                            Jumlah stok saat produk pertama kali ditambahkan
+                        </p>
+                    </div>
+                </div>
+
                 <div>
                     <label
                         class="block text-sm font-medium text-gray-700 mb-1.5"
@@ -146,19 +280,6 @@
                             class="max-h-32 mx-auto rounded-lg mb-2 object-contain"
                         />
                         <div v-else class="text-gray-400">
-                            <svg
-                                class="w-8 h-8 mx-auto mb-2"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="1.5"
-                                    d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                />
-                            </svg>
                             <p class="text-sm">Klik untuk upload gambar</p>
                             <p class="text-xs mt-1">JPG, PNG, max 2MB</p>
                         </div>
@@ -178,13 +299,12 @@
                     </p>
                 </div>
 
-                <!-- Is Active -->
                 <div class="flex items-center gap-3">
                     <input
                         v-model="form.is_active"
                         type="checkbox"
                         id="is_active"
-                        class="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        class="w-4 h-4 rounded border-gray-300 text-blue-600"
                     />
                     <label
                         for="is_active"
@@ -193,7 +313,6 @@
                     >
                 </div>
 
-                <!-- Submit -->
                 <div class="flex gap-3 pt-2">
                     <Link
                         :href="route('products.index')"
@@ -233,6 +352,7 @@ const props = defineProps({
 const imagePreview = ref(
     props.product?.image ? "/storage/" + props.product.image : null,
 );
+const stockMode = ref("add"); // 'add' atau 'set'
 
 const form = useForm({
     category_id: props.product?.category_id ?? "",
@@ -241,8 +361,13 @@ const form = useForm({
     unit: props.product?.unit ?? "pcs",
     selling_price: props.product?.selling_price ?? 0,
     minimum_stock: props.product?.minimum_stock ?? 5,
+    stock: props.product?.stock ?? 0,
+    stock_adjustment: 0,
+    stock_set: props.product?.stock ?? 0,
+    stock_mode: "add",
     image: null,
     is_active: props.product?.is_active ?? true,
+    _method: props.product ? "PUT" : "",
 });
 
 function handleImageChange(e) {
@@ -253,11 +378,11 @@ function handleImageChange(e) {
 }
 
 function submit() {
+    form.stock_mode = stockMode.value;
+
     if (props.product) {
         form.post(route("products.update", props.product.id), {
             forceFormData: true,
-            method: "_method",
-            _method: "PUT",
         });
     } else {
         form.post(route("products.store"), { forceFormData: true });
