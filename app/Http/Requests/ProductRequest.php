@@ -20,6 +20,7 @@ class ProductRequest extends FormRequest
             'code'             => "required|string|max:100|unique:products,code,{$productId}",
             'name'             => 'required|string|max:255',
             'unit'             => 'required|string|max:50',
+            'purchase_price'   => 'nullable|numeric|min:0',  // ← tambahkan ini
             'selling_price'    => 'required|numeric|min:0',
             'minimum_stock'    => 'required|integer|min:0',
             'stock'            => 'integer|min:0',
@@ -28,9 +29,10 @@ class ProductRequest extends FormRequest
             'stock_mode'       => 'in:add,set',
             'image'            => 'nullable|image|max:2048',
             'is_active'        => 'boolean',
+            'extra_barcodes'   => 'nullable',
+            'remove_barcodes'  => 'nullable',
         ];
     }
-
     public function messages(): array
     {
         return [

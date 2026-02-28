@@ -38,12 +38,20 @@ class ProductService
      */
     public function findByCode(string $code): Product
     {
-        $product = Product::with('category')
-            ->where('code', $code)
+        // Cek di kolom code (barcode utama)
+        $product = Product::where('code', $code)
             ->where('is_active', true)
             ->first();
 
+        // Kalau tidak ketemu, cek di tabel product_barcodes
         if (!$product) {
+            $barcode = \App\Models\ProductBarcode::where('barcode', $code)
+                ->with('product')
+                ->first();
+            $product = $barcode?->product;
+        }
+
+        if (!$product || !$product->is_active) {
             throw new ProductNotFoundException($code);
         }
 
@@ -90,27 +98,23 @@ class ProductService
     public function update(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data) {
-            if (isset($data['image']) && $data['image'] instanceof UploadedFile) {
-                if ($product->image) {
-                    Storage::disk('public')->delete($product->image);
-                }
+            if (isset($data['image']) && $data['image'] instanceof \Illuminate\Http\UploadedFile) {
+                if ($product->image) Storage::disk('public')->delete($product->image);
                 $data['image'] = $data['image']->store('products', 'public');
             }
 
-            // Hitung stok baru
+            // Hitung stok
             $stockMode = $data['stock_mode'] ?? 'add';
             if ($stockMode === 'add') {
-                $adjustment = (int) ($data['stock_adjustment'] ?? 0);
-                if ($adjustment > 0) {
-                    $data['stock'] = $product->stock + $adjustment;
-
-                    // Buat batch baru untuk FIFO jika ada penambahan stok
+                $adj = (int) ($data['stock_adjustment'] ?? 0);
+                if ($adj > 0) {
+                    $data['stock'] = $product->stock + $adj;
                     \App\Models\ProductBatch::create([
                         'product_id'         => $product->id,
                         'purchase_item_id'   => null,
-                        'initial_quantity'   => $adjustment,
-                        'remaining_quantity' => $adjustment,
-                        'purchase_price'     => $product->purchase_price,
+                        'initial_quantity'   => $adj,
+                        'remaining_quantity' => $adj,
+                        'purchase_price'     => $data['purchase_price'] ?? $product->purchase_price,
                         'batch_date'         => now()->toDateString(),
                     ]);
                 } else {
@@ -120,8 +124,36 @@ class ProductService
                 $data['stock'] = (int) ($data['stock_set'] ?? $product->stock);
             }
 
+            // Simpan barcode tambahan
+            $extraBarcodes = $data['extra_barcodes'] ?? [];
+            if (is_string($extraBarcodes)) $extraBarcodes = json_decode($extraBarcodes, true) ?? [];
+            foreach ($extraBarcodes as $code) {
+                if ($code) {
+                    \App\Models\ProductBarcode::updateOrCreate(
+                        ['barcode'    => $code],
+                        ['product_id' => $product->id]
+                    );
+                }
+            }
+
+            // Hapus barcode yang diremove
+            $removeBarcodes = $data['remove_barcodes'] ?? [];
+            if (is_string($removeBarcodes)) $removeBarcodes = json_decode($removeBarcodes, true) ?? [];
+            if (!empty($removeBarcodes)) {
+                \App\Models\ProductBarcode::where('product_id', $product->id)
+                    ->whereIn('barcode', $removeBarcodes)
+                    ->delete();
+            }
+
             // Hapus field yang tidak perlu
-            unset($data['stock_adjustment'], $data['stock_set'], $data['stock_mode'], $data['_method']);
+            unset(
+                $data['stock_adjustment'],
+                $data['stock_set'],
+                $data['stock_mode'],
+                $data['_method'],
+                $data['extra_barcodes'],
+                $data['remove_barcodes']
+            );
 
             $product->update($data);
             return $product->fresh('category');

@@ -60,4 +60,8 @@ class Product extends Model
     {
         return $this->stock <= $this->minimum_stock;
     }
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class);
+    }
 }

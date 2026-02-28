@@ -1,17 +1,52 @@
-<!--
-============================================================
-FILE: resources/js/Pages/POS/Index.vue
-Halaman POS - Layout dua kolom, FIFO cart, scan barcode
-Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
-============================================================
--->
 <template>
-    <!-- POS pakai full-screen layout, bukan AppLayout biasa -->
     <div class="min-h-screen bg-gray-100 flex flex-col">
-        <!-- POS Header -->
-        <header
-            class="h-14 bg-white shadow-sm flex items-center px-4 gap-4 z-10"
+        <!-- Tab Multi Cart -->
+        <div
+            class="bg-white border-b border-gray-200 flex items-center gap-1 px-4 py-2 overflow-x-auto"
         >
+            <button
+                v-for="c in cart.all_carts"
+                :key="c.id"
+                @click="switchToCart(c.id)"
+                class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all border"
+                :class="
+                    c.is_active
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300'
+                "
+            >
+                <span>{{ c.label }}</span>
+                <span
+                    v-if="c.item_count > 0"
+                    class="text-xs px-1.5 py-0.5 rounded-full"
+                    :class="
+                        c.is_active
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-gray-100 text-gray-500'
+                    "
+                >
+                    {{ c.item_count }}
+                </span>
+                <span
+                    v-if="!c.is_active && cart.all_carts.length > 1"
+                    @click.stop="deleteCart(c.id)"
+                    class="ml-1 hover:text-red-400 text-gray-300 text-xs"
+                    >✕</span
+                >
+            </button>
+
+            <!-- Tombol tambah cart baru -->
+            <button
+                @click="addNewCart"
+                class="flex-shrink-0 w-8 h-8 rounded-xl border-2 border-dashed border-gray-300 hover:border-blue-400 hover:text-blue-500 flex items-center justify-center text-gray-400 text-lg font-bold transition-colors"
+                title="Tambah order baru"
+            >
+                +
+            </button>
+        </div>
+
+        <!-- Header navigasi -->
+        <div class="h-14 bg-white shadow-sm flex items-center px-4 gap-4 z-10">
             <Link
                 :href="route('dashboard')"
                 class="text-gray-400 hover:text-gray-600"
@@ -31,29 +66,26 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                 </svg>
             </Link>
             <span class="font-semibold text-gray-800">Point of Sale</span>
-            <div class="ml-auto flex items-center gap-2">
+            <div class="ml-auto flex items-center gap-3">
                 <span class="text-sm text-gray-500">{{ currentTime }}</span>
                 <button
                     v-if="cart.items.length > 0"
                     @click="confirmClearCart"
-                    class="text-sm text-red-500 hover:text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-50 transition-colors"
+                    class="text-sm text-red-500 hover:text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-50"
                 >
                     Bersihkan
                 </button>
             </div>
-        </header>
+        </div>
 
-        <!-- Main POS Layout -->
+        <!-- Konten utama -->
         <div class="flex-1 flex overflow-hidden">
-            <!-- =============================================== -->
-            <!-- LEFT: KERANJANG BELANJA -->
-            <!-- =============================================== -->
+            <!-- LEFT: KERANJANG -->
             <div
                 class="flex-1 flex flex-col overflow-hidden bg-white border-r border-gray-200"
             >
-                <!-- Cart Header + Customer selector -->
-                <div class="p-4 border-b border-gray-100 space-y-3">
-                    <!-- Customer search -->
+                <!-- Customer search -->
+                <div class="p-4 border-b border-gray-100">
                     <div class="relative">
                         <input
                             v-model="customerSearch"
@@ -62,6 +94,12 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                             class="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                             @input="searchCustomers"
                             @focus="showCustomerDropdown = true"
+                            @blur="
+                                setTimeout(
+                                    () => (showCustomerDropdown = false),
+                                    200,
+                                )
+                            "
                         />
                         <svg
                             class="absolute left-3 top-2.5 w-4 h-4 text-gray-400"
@@ -76,7 +114,6 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                                 d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
                             />
                         </svg>
-                        <!-- Selected customer badge -->
                         <div
                             v-if="selectedCustomer"
                             class="absolute right-2 top-1.5"
@@ -93,7 +130,6 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                                 </button>
                             </span>
                         </div>
-                        <!-- Dropdown -->
                         <div
                             v-if="
                                 showCustomerDropdown &&
@@ -105,7 +141,7 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                                 v-for="c in customerResults"
                                 :key="c.id"
                                 class="w-full text-left px-4 py-2.5 hover:bg-gray-50 flex items-center justify-between"
-                                @click="selectCustomer(c)"
+                                @mousedown="selectCustomer(c)"
                             >
                                 <span
                                     class="text-sm font-medium text-gray-800"
@@ -119,7 +155,7 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                     </div>
                 </div>
 
-                <!-- Cart Items -->
+                <!-- Cart Items (versi dengan custom price) -->
                 <div class="flex-1 overflow-y-auto p-4 space-y-2">
                     <div
                         v-if="cart.items.length === 0"
@@ -140,17 +176,15 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                         </svg>
                         <p class="text-sm">Keranjang kosong</p>
                         <p class="text-xs mt-1">
-                            Scan barcode atau pilih produk/jasa
+                            Pilih produk atau jasa di kanan
                         </p>
                     </div>
 
-                    <!-- Cart Item Row -->
                     <div
                         v-for="item in cart.items"
                         :key="item.key"
                         class="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:border-gray-200 transition-colors group"
                     >
-                        <!-- Type badge -->
                         <div
                             class="w-10 h-10 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0"
                             :class="
@@ -162,19 +196,46 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                             {{ item.type === "product" ? "P" : "J" }}
                         </div>
 
-                        <!-- Item info -->
                         <div class="flex-1 min-w-0">
                             <p
                                 class="text-sm font-medium text-gray-900 truncate"
                             >
                                 {{ item.name }}
                             </p>
-                            <p class="text-xs text-gray-400">
-                                {{ formatCurrency(item.price) }}
-                            </p>
+                            <div class="flex items-center gap-2 mt-0.5">
+                                <button
+                                    v-if="item.type === 'product'"
+                                    @click="openPriceEdit(item)"
+                                    class="text-xs flex items-center gap-1 hover:text-blue-600 transition-colors"
+                                    :class="
+                                        item.is_custom_price
+                                            ? 'text-orange-500 font-semibold'
+                                            : 'text-gray-400'
+                                    "
+                                >
+                                    {{ formatCurrency(item.price) }}
+                                    <span
+                                        v-if="item.is_custom_price"
+                                        class="text-orange-400"
+                                        >✎</span
+                                    >
+                                    <span
+                                        v-else
+                                        class="opacity-0 group-hover:opacity-100 text-blue-400"
+                                        >✎</span
+                                    >
+                                </button>
+                                <span v-else class="text-xs text-gray-400">{{
+                                    formatCurrency(item.price)
+                                }}</span>
+                                <span
+                                    v-if="item.is_custom_price"
+                                    class="text-xs px-1.5 py-0.5 bg-orange-100 text-orange-600 rounded-full"
+                                    >custom</span
+                                >
+                            </div>
                         </div>
 
-                        <!-- Quantity control -->
                         <div class="flex items-center gap-1 flex-shrink-0">
                             <button
                                 @click="
@@ -201,87 +262,75 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                                     updateQuantity(item.key, item.quantity + 1)
                                 "
                                 class="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600"
-                                :disabled="
-                                    item.type === 'product' &&
-                                    item.quantity >= item.max_stock
-                                "
                             >
                                 +
                             </button>
                         </div>
 
-                        <!-- Subtotal -->
-                        <div class="text-right flex-shrink-0 w-28">
+                        <div class="text-right flex-shrink-0 w-24">
                             <p class="text-sm font-semibold text-gray-900">
                                 {{ formatCurrency(item.subtotal) }}
                             </p>
+                            <p
+                                v-if="
+                                    item.is_custom_price && item.original_price
+                                "
+                                class="text-xs text-gray-400 line-through"
+                            >
+                                {{
+                                    formatCurrency(
+                                        item.original_price * item.quantity,
+                                    )
+                                }}
+                            </p>
                         </div>
 
-                        <!-- Delete -->
                         <button
                             @click="removeItem(item.key)"
                             class="opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg hover:bg-red-50 flex items-center justify-center text-red-400 transition-all"
                         >
-                            <svg
-                                class="w-4 h-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M6 18L18 6M6 6l12 12"
-                                />
-                            </svg>
+                            ✕
                         </button>
                     </div>
                 </div>
 
-                <!-- Cart Footer: Totals -->
+                <!-- Totals -->
                 <div class="border-t border-gray-100 p-4 space-y-2 bg-gray-50">
                     <div class="flex justify-between text-sm text-gray-600">
-                        <span>Subtotal</span>
-                        <span>{{ formatCurrency(cart.subtotal) }}</span>
+                        <span>Subtotal</span
+                        ><span>{{ formatCurrency(cart.subtotal) }}</span>
                     </div>
-                    <!-- Diskon input -->
                     <div
                         class="flex items-center justify-between text-sm text-gray-600"
                     >
-                        <span>Diskon</span>
-                        <div class="flex items-center gap-2">
-                            <input
-                                v-model.number="discountInput"
-                                type="number"
-                                min="0"
-                                class="w-28 text-right text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                @blur="applyDiscount"
-                            />
-                        </div>
+                        <span>Diskon (Rp)</span>
+                        <input
+                            v-model.number="discountInput"
+                            type="number"
+                            min="0"
+                            class="w-32 text-right text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            @blur="applyDiscount"
+                        />
                     </div>
-                    <!-- Pajak -->
                     <div
                         class="flex items-center justify-between text-sm text-gray-600"
                     >
                         <span>Pajak (%)</span>
-                        <div class="flex items-center gap-2">
-                            <input
-                                v-model.number="taxInput"
-                                type="number"
-                                min="0"
-                                max="100"
-                                class="w-28 text-right text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                @blur="applyTax"
-                            />
-                        </div>
+                        <input
+                            v-model.number="taxInput"
+                            type="number"
+                            min="0"
+                            max="100"
+                            class="w-32 text-right text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            @blur="applyTax"
+                        />
                     </div>
                     <div
                         v-if="cart.tax_amount > 0"
                         class="flex justify-between text-sm text-gray-500"
                     >
-                        <span>Nilai Pajak</span>
-                        <span>{{ formatCurrency(cart.tax_amount) }}</span>
+                        <span>Nilai Pajak</span
+                        ><span>{{ formatCurrency(cart.tax_amount) }}</span>
                     </div>
                     <div
                         class="flex justify-between text-base font-bold text-gray-900 pt-2 border-t border-gray-200"
@@ -294,10 +343,8 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                 </div>
             </div>
 
-            <!-- =============================================== -->
             <!-- RIGHT: INPUT PANEL -->
-            <!-- =============================================== -->
-            <div class="w-80 xl:w-96 flex flex-col bg-gray-50 overflow-y-auto">
+            <div class="w-96 flex flex-col bg-gray-50 overflow-y-auto">
                 <!-- Scan Barcode -->
                 <div class="p-4 bg-white border-b border-gray-100">
                     <label
@@ -330,42 +377,110 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                     </p>
                 </div>
 
-                <!-- Pilih Produk Manual -->
-                <div class="p-4 border-b border-gray-100">
-                    <button
-                        @click="showProductModal = true"
-                        class="w-full flex items-center gap-3 p-3 rounded-xl border-2 border-dashed border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-colors text-gray-500 hover:text-blue-600"
-                    >
-                        <svg
-                            class="w-5 h-5"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
+                <!-- PRODUK dengan filter kategori & search -->
+                <div class="p-4 border-b border-gray-100 bg-white">
+                    <div class="flex items-center justify-between mb-3">
+                        <p
+                            class="text-xs font-semibold text-gray-500 uppercase tracking-wider"
                         >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M12 4v16m8-8H4"
-                            />
-                        </svg>
-                        <span class="text-sm font-medium">Tambah Produk</span>
-                    </button>
+                            Produk
+                        </p>
+                    </div>
+
+                    <!-- Search produk -->
+                    <input
+                        v-model="productSearch"
+                        type="text"
+                        placeholder="Cari produk..."
+                        class="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 mb-2"
+                    />
+
+                    <!-- Filter kategori -->
+                    <div class="flex gap-1.5 flex-wrap mb-3">
+                        <button
+                            @click="selectedCategory = null"
+                            class="px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
+                            :class="
+                                selectedCategory === null
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                            "
+                        >
+                            Semua
+                        </button>
+                        <button
+                            v-for="cat in categories"
+                            :key="cat.id"
+                            @click="selectedCategory = cat.id"
+                            class="px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
+                            :class="
+                                selectedCategory === cat.id
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                            "
+                        >
+                            {{ cat.name }}
+                        </button>
+                    </div>
+
+                    <!-- Daftar produk -->
+                    <div class="space-y-1.5 max-h-64 overflow-y-auto">
+                        <button
+                            v-for="product in filteredProducts"
+                            :key="product.id"
+                            @click="addProduct(product)"
+                            :disabled="product.stock <= 0"
+                            class="w-full flex items-center justify-between p-2.5 rounded-xl border transition-colors text-left"
+                            :class="
+                                product.stock <= 0
+                                    ? 'border-gray-100 bg-gray-50 opacity-50 cursor-not-allowed'
+                                    : 'border-gray-100 hover:border-blue-200 hover:bg-blue-50 cursor-pointer'
+                            "
+                        >
+                            <div class="min-w-0 flex-1">
+                                <p
+                                    class="text-sm font-medium text-gray-800 truncate"
+                                >
+                                    {{ product.name }}
+                                </p>
+                                <p class="text-xs text-gray-400">
+                                    Stok: {{ product.stock }} {{ product.unit }}
+                                </p>
+                            </div>
+                            <div class="text-right ml-2 flex-shrink-0">
+                                <p class="text-sm font-semibold text-blue-600">
+                                    {{ formatCurrency(product.selling_price) }}
+                                </p>
+                                <p
+                                    v-if="product.stock <= 0"
+                                    class="text-xs text-red-400"
+                                >
+                                    Habis
+                                </p>
+                            </div>
+                        </button>
+                        <p
+                            v-if="filteredProducts.length === 0"
+                            class="text-xs text-gray-400 text-center py-4"
+                        >
+                            Tidak ada produk ditemukan
+                        </p>
+                    </div>
                 </div>
 
-                <!-- Pilih Jasa -->
-                <div class="p-4 border-b border-gray-100">
+                <!-- JASA -->
+                <div class="p-4 border-b border-gray-100 bg-white mt-2">
                     <p
-                        class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2"
+                        class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3"
                     >
                         Jasa
                     </p>
-                    <div class="grid grid-cols-1 gap-1.5">
+                    <div class="space-y-1.5">
                         <button
                             v-for="svc in services"
                             :key="svc.id"
                             @click="addService(svc.id)"
-                            class="flex items-center justify-between p-2.5 rounded-xl border border-gray-100 hover:border-green-200 hover:bg-green-50 transition-colors text-left"
+                            class="w-full flex items-center justify-between p-2.5 rounded-xl border border-gray-100 hover:border-green-200 hover:bg-green-50 transition-colors text-left"
                         >
                             <span class="text-sm font-medium text-gray-700">{{
                                 svc.name
@@ -378,8 +493,8 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                     </div>
                 </div>
 
-                <!-- Payment Method -->
-                <div class="p-4 border-b border-gray-100">
+                <!-- Pembayaran -->
+                <div class="p-4 border-b border-gray-100 bg-white mt-2">
                     <p
                         class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2"
                     >
@@ -401,11 +516,10 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                             {{ method.label }}
                         </button>
                     </div>
-                    <!-- Uang tunai input -->
                     <div v-if="paymentMethod === 'cash'" class="mt-3 space-y-2">
                         <div class="flex items-center gap-2">
                             <label
-                                class="text-xs text-gray-500 flex-shrink-0 w-16"
+                                class="text-xs text-gray-500 w-16 flex-shrink-0"
                                 >Dibayar</label
                             >
                             <input
@@ -413,11 +527,10 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                                 type="number"
                                 :min="cart.total"
                                 class="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                @input="calcChange"
                             />
                         </div>
                         <div
-                            v-if="amountPaid >= cart.total"
+                            v-if="amountPaid >= cart.total && cart.total > 0"
                             class="flex justify-between text-sm"
                         >
                             <span class="text-gray-500">Kembalian</span>
@@ -425,13 +538,6 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                                 formatCurrency(amountPaid - cart.total)
                             }}</span>
                         </div>
-                        <div
-                            v-else-if="amountPaid > 0"
-                            class="text-xs text-red-500"
-                        >
-                            Kurang {{ formatCurrency(cart.total - amountPaid) }}
-                        </div>
-                        <!-- Quick amount buttons -->
                         <div class="grid grid-cols-3 gap-1.5">
                             <button
                                 v-for="quick in quickAmounts"
@@ -445,7 +551,7 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                     </div>
                 </div>
 
-                <!-- Checkout Button -->
+                <!-- Checkout -->
                 <div class="p-4 mt-auto">
                     <button
                         @click="openCheckoutConfirm"
@@ -453,100 +559,21 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                         class="w-full py-4 rounded-2xl font-bold text-white transition-all text-base"
                         :class="
                             cart.items.length > 0 && !isProcessing
-                                ? 'bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-200 active:scale-98'
+                                ? 'bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-200'
                                 : 'bg-gray-200 text-gray-400 cursor-not-allowed'
                         "
                     >
-                        <span
-                            v-if="isProcessing"
-                            class="flex items-center justify-center gap-2"
-                        >
-                            <svg
-                                class="w-4 h-4 animate-spin"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                            >
-                                <circle
-                                    class="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    stroke-width="4"
-                                />
-                                <path
-                                    class="opacity-75"
-                                    fill="currentColor"
-                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                                />
-                            </svg>
-                            Memproses...
-                        </span>
-                        <span v-else>
-                            Bayar {{ formatCurrency(cart.total) }}
-                        </span>
+                        {{
+                            isProcessing
+                                ? "Memproses..."
+                                : `Bayar ${formatCurrency(cart.total)}`
+                        }}
                     </button>
                 </div>
             </div>
         </div>
 
-        <!-- ================================================ -->
-        <!-- MODAL: Pilih Produk -->
-        <!-- ================================================ -->
-        <Modal
-            :show="showProductModal"
-            title="Pilih Produk"
-            max-width="max-w-2xl"
-            @close="showProductModal = false"
-        >
-            <div class="space-y-3">
-                <input
-                    v-model="productSearch"
-                    type="text"
-                    placeholder="Cari nama atau kode produk..."
-                    class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    @input="searchProducts"
-                    autofocus
-                />
-                <div class="max-h-96 overflow-y-auto space-y-1.5">
-                    <div
-                        v-for="product in productResults"
-                        :key="product.id"
-                        class="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:border-blue-200 hover:bg-blue-50 cursor-pointer transition-colors"
-                        @click="addProductFromModal(product)"
-                    >
-                        <div
-                            class="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center text-blue-600 text-xs font-bold flex-shrink-0"
-                        >
-                            {{ product.code }}
-                        </div>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-sm font-medium text-gray-900">
-                                {{ product.name }}
-                            </p>
-                            <p class="text-xs text-gray-400">
-                                Stok: {{ product.stock }} {{ product.unit }}
-                            </p>
-                        </div>
-                        <div class="text-right">
-                            <p class="text-sm font-semibold text-blue-600">
-                                {{ formatCurrency(product.selling_price) }}
-                            </p>
-                        </div>
-                    </div>
-                    <p
-                        v-if="productSearch && productResults.length === 0"
-                        class="text-sm text-gray-400 text-center py-8"
-                    >
-                        Produk tidak ditemukan
-                    </p>
-                </div>
-            </div>
-        </Modal>
-
-        <!-- ================================================ -->
-        <!-- MODAL: Konfirmasi Checkout -->
-        <!-- ================================================ -->
+        <!-- Modal Checkout -->
         <Modal
             :show="showCheckoutModal"
             title="Konfirmasi Pembayaran"
@@ -566,17 +593,17 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                         v-if="cart.discount_amount > 0"
                         class="flex justify-between text-sm text-red-600"
                     >
-                        <span>Diskon</span>
-                        <span>-{{ formatCurrency(cart.discount_amount) }}</span>
+                        <span>Diskon</span
+                        ><span
+                            >-{{ formatCurrency(cart.discount_amount) }}</span
+                        >
                     </div>
                     <div
                         v-if="cart.tax_amount > 0"
                         class="flex justify-between text-sm"
                     >
-                        <span class="text-gray-500"
-                            >Pajak ({{ cart.tax_percentage }}%)</span
-                        >
-                        <span>{{ formatCurrency(cart.tax_amount) }}</span>
+                        <span class="text-gray-500">Pajak</span
+                        ><span>{{ formatCurrency(cart.tax_amount) }}</span>
                     </div>
                     <div
                         class="flex justify-between font-bold text-base pt-2 border-t border-gray-200"
@@ -601,28 +628,25 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
                         paymentMethods.find((m) => m.value === paymentMethod)
                             ?.icon
                     }}</span>
-                    <div>
-                        <p class="text-sm font-semibold text-gray-800">
-                            {{
-                                paymentMethods.find(
-                                    (m) => m.value === paymentMethod,
-                                )?.label
-                            }}
-                        </p>
-                        <p class="text-xs text-gray-500">Metode pembayaran</p>
-                    </div>
+                    <p class="text-sm font-semibold text-gray-800">
+                        {{
+                            paymentMethods.find(
+                                (m) => m.value === paymentMethod,
+                            )?.label
+                        }}
+                    </p>
                 </div>
                 <div class="flex gap-3">
                     <button
                         @click="showCheckoutModal = false"
-                        class="flex-1 py-3 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50"
+                        class="flex-1 py-3 rounded-xl border border-gray-200 text-sm font-medium text-gray-600"
                     >
                         Batal
                     </button>
                     <button
                         @click="processCheckout"
                         :disabled="isProcessing"
-                        class="flex-1 py-3 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50"
+                        class="flex-1 py-3 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
                     >
                         {{
                             isProcessing ? "Memproses..." : "Proses Pembayaran"
@@ -632,7 +656,201 @@ Keyboard shortcuts: F1 = fokus scan, Enter = scan, Esc = tutup modal
             </div>
         </Modal>
 
-        <!-- Toast (standalone karena bukan pakai AppLayout) -->
+        <!-- Modal Edit Harga (terpisah) -->
+        <div
+            v-if="showPriceModal"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+            <div
+                class="absolute inset-0 bg-black/40"
+                @click="showPriceModal = false"
+            />
+            <div
+                class="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden"
+            >
+                <div
+                    class="flex items-center justify-between px-6 py-4 border-b border-gray-100"
+                >
+                    <div>
+                        <h2 class="text-base font-bold text-gray-900">
+                            Edit Harga
+                        </h2>
+                        <p
+                            class="text-xs text-gray-400 mt-0.5 truncate max-w-48"
+                        >
+                            {{ editingItem?.name }}
+                        </p>
+                    </div>
+                    <button
+                        @click="showPriceModal = false"
+                        class="text-gray-400 hover:text-gray-600"
+                    >
+                        ✕
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-4">
+                    <!-- Info harga modal -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-gray-50 rounded-xl p-3">
+                            <p class="text-xs text-gray-400">
+                                Harga Modal (HPP)
+                            </p>
+                            <p class="text-base font-bold text-gray-900 mt-0.5">
+                                {{ formatCurrency(editingItem?.modal_price) }}
+                            </p>
+                        </div>
+                        <div class="bg-blue-50 rounded-xl p-3">
+                            <p class="text-xs text-blue-400">Harga Normal</p>
+                            <p class="text-base font-bold text-blue-700 mt-0.5">
+                                {{
+                                    formatCurrency(editingItem?.original_price)
+                                }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Input harga custom -->
+                    <div>
+                        <label
+                            class="block text-xs font-medium text-gray-600 mb-1.5"
+                        >
+                            Harga Jual (Qty: {{ editingItem?.quantity }})
+                        </label>
+                        <input
+                            v-model.number="customPriceInput"
+                            type="number"
+                            min="0"
+                            class="w-full px-4 py-3 text-lg font-bold border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-right"
+                            @focus="$event.target.select()"
+                        />
+                    </div>
+
+                    <!-- Margin indicator -->
+                    <div
+                        v-if="editingItem?.modal_price > 0"
+                        class="flex items-center justify-between p-3 rounded-xl"
+                        :class="{
+                            'bg-red-50': parseFloat(marginPercent) < 0,
+                            'bg-orange-50':
+                                parseFloat(marginPercent) >= 0 &&
+                                parseFloat(marginPercent) < 10,
+                            'bg-yellow-50':
+                                parseFloat(marginPercent) >= 10 &&
+                                parseFloat(marginPercent) < 20,
+                            'bg-green-50': parseFloat(marginPercent) >= 20,
+                        }"
+                    >
+                        <div>
+                            <p class="text-xs text-gray-500">Margin</p>
+                            <p class="text-xl font-bold" :class="marginColor">
+                                {{ marginPercent }}%
+                            </p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-gray-500">Untung per item</p>
+                            <p
+                                class="text-sm font-semibold"
+                                :class="marginColor"
+                            >
+                                {{
+                                    formatCurrency(
+                                        customPriceInput -
+                                            (editingItem?.modal_price || 0),
+                                    )
+                                }}
+                            </p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-gray-500">Total untung</p>
+                            <p
+                                class="text-sm font-semibold"
+                                :class="marginColor"
+                            >
+                                {{
+                                    formatCurrency(
+                                        (customPriceInput -
+                                            (editingItem?.modal_price || 0)) *
+                                            (editingItem?.quantity || 1),
+                                    )
+                                }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Warning jika di bawah modal -->
+                    <div
+                        v-if="parseFloat(marginPercent) < 0"
+                        class="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl"
+                    >
+                        <span class="text-red-500 text-lg">⚠</span>
+                        <p class="text-xs text-red-600 font-medium">
+                            Harga di bawah modal! Akan rugi
+                            {{
+                                formatCurrency(
+                                    (editingItem?.modal_price -
+                                        customPriceInput) *
+                                        editingItem?.quantity,
+                                )
+                            }}
+                        </p>
+                    </div>
+
+                    <!-- Quick price buttons -->
+                    <div
+                        v-if="editingItem?.modal_price > 0"
+                        class="space-y-1.5"
+                    >
+                        <p class="text-xs text-gray-400">
+                            Harga cepat berdasarkan margin:
+                        </p>
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <button
+                                v-for="pct in [10, 15, 20, 25, 30, 40, 50]"
+                                :key="pct"
+                                @click="
+                                    customPriceInput =
+                                        Math.ceil(
+                                            (editingItem.modal_price *
+                                                (1 + pct / 100)) /
+                                                500,
+                                        ) * 500
+                                "
+                                class="py-1.5 text-xs rounded-lg border border-gray-200 hover:bg-blue-50 hover:border-blue-300 font-medium text-gray-600 transition-colors"
+                            >
+                                +{{ pct }}%
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3 pt-2">
+                        <button
+                            v-if="editingItem?.is_custom_price"
+                            @click="
+                                resetPrice(editingItem);
+                                showPriceModal = false;
+                            "
+                            class="px-4 py-2.5 border border-gray-200 text-gray-600 text-sm rounded-xl hover:bg-gray-50"
+                        >
+                            Reset
+                        </button>
+                        <button
+                            @click="showPriceModal = false"
+                            class="flex-1 py-2.5 border border-gray-200 text-gray-600 text-sm rounded-xl hover:bg-gray-50"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            @click="applyCustomPrice"
+                            class="flex-1 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700"
+                        >
+                            Terapkan
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <ToastContainer />
     </div>
 </template>
@@ -650,19 +868,17 @@ const props = defineProps({
     },
     services: { type: Array, default: () => [] },
     categories: { type: Array, default: () => [] },
+    products: { type: Array, default: () => [] },
 });
 
-// ----------------------------------------
 // State
-// ----------------------------------------
 const scanInputRef = ref(null);
 const barcodeInput = ref("");
 const scanError = ref("");
-const showProductModal = ref(false);
 const showCheckoutModal = ref(false);
 const isProcessing = ref(false);
 const productSearch = ref("");
-const productResults = ref([]);
+const selectedCategory = ref(null);
 const customerSearch = ref("");
 const customerResults = ref([]);
 const showCustomerDropdown = ref(false);
@@ -673,24 +889,96 @@ const discountInput = ref(props.cart.discount_amount ?? 0);
 const taxInput = ref(props.cart.tax_percentage ?? 0);
 const cart = ref(props.cart);
 const currentTime = ref("");
+const showPriceModal = ref(false);
+const editingItem = ref(null);
+const customPriceInput = ref(0);
 
+const marginPercent = computed(() => {
+    if (!editingItem.value || !editingItem.value.modal_price) return null;
+    const modal = editingItem.value.modal_price;
+    const custom = customPriceInput.value;
+    if (modal <= 0) return null;
+    return (((custom - modal) / modal) * 100).toFixed(1);
+});
+
+const marginColor = computed(() => {
+    const m = parseFloat(marginPercent.value);
+    if (isNaN(m)) return "text-gray-400";
+    if (m < 0) return "text-red-600";
+    if (m < 10) return "text-orange-500";
+    if (m < 20) return "text-yellow-600";
+    return "text-green-600";
+});
+
+function openPriceEdit(item) {
+    editingItem.value = item;
+    customPriceInput.value = item.price;
+    showPriceModal.value = true;
+}
+
+function applyCustomPrice() {
+    if (!editingItem.value) return;
+    router.post(
+        route("pos.update-price"),
+        {
+            key: editingItem.value.key,
+            price: customPriceInput.value,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+                showPriceModal.value = false;
+                editingItem.value = null;
+            },
+        },
+    );
+}
+
+function resetPrice(item) {
+    router.post(
+        route("pos.update-price"),
+        {
+            key: item.key,
+            price: item.original_price,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+            },
+        },
+    );
+}
 const paymentMethods = [
     { value: "cash", label: "Tunai", icon: "💵" },
     { value: "qris", label: "QRIS", icon: "📱" },
     { value: "debit", label: "Debit", icon: "💳" },
 ];
 
+// Filter produk berdasarkan search dan kategori
+const filteredProducts = computed(() => {
+    return props.products.filter((p) => {
+        const matchSearch =
+            !productSearch.value ||
+            p.name.toLowerCase().includes(productSearch.value.toLowerCase()) ||
+            p.code.toLowerCase().includes(productSearch.value.toLowerCase());
+        const matchCategory =
+            selectedCategory.value === null ||
+            p.category_id === selectedCategory.value;
+        return matchSearch && matchCategory;
+    });
+});
+
 const quickAmounts = computed(() => {
     const total = cart.value.total;
     const round = (v) => Math.ceil(v / 1000) * 1000;
-    return [round(total), round(total + 10000), round(total + 50000)]
-        .filter((v, i, a) => a.indexOf(v) === i)
-        .slice(0, 3);
+    return [
+        ...new Set([round(total), round(total + 10000), round(total + 50000)]),
+    ].slice(0, 3);
 });
 
-// ----------------------------------------
-// Formatting
-// ----------------------------------------
+// Format
 const formatCurrency = (v) =>
     new Intl.NumberFormat("id-ID", {
         style: "currency",
@@ -699,15 +987,12 @@ const formatCurrency = (v) =>
     }).format(v || 0);
 
 const formatCurrencyShort = (v) => {
-    if (v >= 1000000)
-        return (v / 1000000).toFixed(v % 1000000 === 0 ? 0 : 1) + "jt";
+    if (v >= 1000000) return (v / 1000000).toFixed(1) + "jt";
     if (v >= 1000) return (v / 1000).toFixed(0) + "rb";
     return v;
 };
 
-// ----------------------------------------
-// Scan barcode
-// ----------------------------------------
+// Scan
 function processScan() {
     if (!barcodeInput.value.trim()) return;
     scanError.value = "";
@@ -730,9 +1015,39 @@ function processScan() {
     );
 }
 
-// ----------------------------------------
-// Cart actions
-// ----------------------------------------
+// Tambah produk langsung (tanpa modal)
+function addProduct(product) {
+    if (product.stock <= 0) return;
+    router.post(
+        route("pos.add-product"),
+        { product_id: product.id, quantity: 1 },
+        {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+            },
+            onError: (e) => {
+                alert(e.cart_error || "Stok tidak mencukupi");
+            },
+        },
+    );
+}
+
+// Tambah jasa
+function addService(serviceId) {
+    router.post(
+        route("pos.add-service"),
+        { service_id: serviceId, quantity: 1 },
+        {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+            },
+        },
+    );
+}
+
+// Update quantity
 function updateQuantity(key, qty) {
     router.post(
         route("pos.update-item"),
@@ -743,12 +1058,13 @@ function updateQuantity(key, qty) {
                 cart.value = page.props.cart;
             },
             onError: (errors) => {
-                alert(errors.cart_error || "Gagal update quantity");
+                alert(errors.cart_error || "Gagal update");
             },
         },
     );
 }
 
+// Hapus item
 function removeItem(key) {
     router.post(
         route("pos.remove-item"),
@@ -762,6 +1078,7 @@ function removeItem(key) {
     );
 }
 
+// Diskon & pajak
 function applyDiscount() {
     router.post(
         route("pos.update-meta"),
@@ -788,63 +1105,7 @@ function applyTax() {
     );
 }
 
-function addService(serviceId) {
-    router.post(
-        route("pos.add-service"),
-        { service_id: serviceId, quantity: 1 },
-        {
-            preserveScroll: true,
-            onSuccess: (page) => {
-                cart.value = page.props.cart;
-            },
-        },
-    );
-}
-
-// ----------------------------------------
-// Product search modal
-// ----------------------------------------
-let productSearchTimer = null;
-async function searchProducts() {
-    clearTimeout(productSearchTimer);
-    productSearchTimer = setTimeout(async () => {
-        if (!productSearch.value) {
-            productResults.value = [];
-            return;
-        }
-        const res = await fetch(
-            route("pos.search-products") +
-                "?q=" +
-                encodeURIComponent(productSearch.value),
-        );
-        productResults.value = await res.json();
-    }, 250);
-}
-
-function addProductFromModal(product) {
-    if (product.stock <= 0) {
-        alert("Stok habis");
-        return;
-    }
-    router.post(
-        route("pos.add-product"),
-        { product_id: product.id, quantity: 1 },
-        {
-            preserveScroll: true,
-            onSuccess: (page) => {
-                cart.value = page.props.cart;
-                showProductModal.value = false;
-                productSearch.value = "";
-                productResults.value = [];
-            },
-            onError: (e) => alert(e.cart_error || "Gagal menambah produk"),
-        },
-    );
-}
-
-// ----------------------------------------
 // Customer search
-// ----------------------------------------
 let customerTimer = null;
 async function searchCustomers() {
     clearTimeout(customerTimer);
@@ -859,7 +1120,6 @@ async function searchCustomers() {
                 encodeURIComponent(customerSearch.value),
         );
         customerResults.value = await res.json();
-        showCustomerDropdown.value = true;
     }, 250);
 }
 
@@ -883,9 +1143,7 @@ function removeCustomer() {
     );
 }
 
-// ----------------------------------------
 // Checkout
-// ----------------------------------------
 function openCheckoutConfirm() {
     if (cart.value.items.length === 0) return;
     if (paymentMethod.value === "cash" && amountPaid.value === 0) {
@@ -904,10 +1162,7 @@ function processCheckout() {
             amount_paid: amountPaid.value,
         },
         {
-            onSuccess: () => {
-                /* redirect ke receipt otomatis */
-            },
-            onError: (e) => {
+            onError: () => {
                 isProcessing.value = false;
                 showCheckoutModal.value = false;
             },
@@ -932,23 +1187,57 @@ function confirmClearCart() {
     }
 }
 
-// ----------------------------------------
+// Multi-cart functions
+function addNewCart() {
+    router.post(
+        route("pos.new-cart"),
+        {},
+        {
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+            },
+        },
+    );
+}
+
+function switchToCart(cartId) {
+    if (cart.value.active_cart_id === cartId) return;
+    router.post(
+        route("pos.switch-cart"),
+        { cart_id: cartId },
+        {
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+            },
+        },
+    );
+}
+
+function deleteCart(cartId) {
+    if (!confirm("Hapus order ini?")) return;
+    router.post(
+        route("pos.delete-cart"),
+        { cart_id: cartId },
+        {
+            onSuccess: (page) => {
+                cart.value = page.props.cart;
+            },
+        },
+    );
+}
+
 // Keyboard shortcuts
-// ----------------------------------------
 function handleKeydown(e) {
     if (e.key === "F1") {
         e.preventDefault();
         scanInputRef.value?.focus();
     }
     if (e.key === "Escape") {
-        showProductModal.value = false;
         showCheckoutModal.value = false;
     }
 }
 
-// ----------------------------------------
 // Clock
-// ----------------------------------------
 let clockInterval;
 function updateClock() {
     currentTime.value = new Date().toLocaleTimeString("id-ID", {

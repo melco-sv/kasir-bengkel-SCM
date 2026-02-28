@@ -211,32 +211,36 @@ const formatCurrency = (v) =>
     }).format(v);
 
 onMounted(() => {
-    const labels = props.stats.sales_chart.map((d) => d.label);
-    const revenue = props.stats.sales_chart.map((d) => d.revenue);
-    const profit = props.stats.sales_chart.map((d) => d.profit);
+    if (!chartRef.value) return;
+
+    const revenues = props.stats.sales_chart.map((d) => d.revenue);
+    const profits = props.stats.sales_chart.map((d) => d.profit);
+    const maxVal = Math.max(...revenues, ...profits, 1000); // minimal 1000 agar tidak 0
 
     new Chart(chartRef.value, {
         type: "line",
         data: {
-            labels,
+            labels: props.stats.sales_chart.map((d) => d.label),
             datasets: [
                 {
                     label: "Pendapatan",
-                    data: revenue,
+                    data: revenues,
                     borderColor: "#3B82F6",
                     backgroundColor: "rgba(59,130,246,0.08)",
                     tension: 0.4,
                     fill: true,
                     pointBackgroundColor: "#3B82F6",
+                    pointRadius: 4,
                 },
                 {
                     label: "Laba Kotor",
-                    data: profit,
+                    data: profits,
                     borderColor: "#10B981",
                     backgroundColor: "rgba(16,185,129,0.05)",
                     tension: 0.4,
                     fill: true,
                     pointBackgroundColor: "#10B981",
+                    pointRadius: 4,
                 },
             ],
         },
@@ -256,8 +260,18 @@ onMounted(() => {
             },
             scales: {
                 y: {
+                    min: 0, // paksa sumbu Y mulai dari 0
+                    suggestedMax: maxVal * 1.2,
                     grid: { color: "rgba(0,0,0,0.04)" },
-                    ticks: { callback: (v) => "Rp " + v / 1000 + "k" },
+                    ticks: {
+                        callback: (v) => {
+                            if (v >= 1000000)
+                                return "Rp " + (v / 1000000).toFixed(1) + "jt";
+                            if (v >= 1000)
+                                return "Rp " + (v / 1000).toFixed(0) + "rb";
+                            return "Rp " + v;
+                        },
+                    },
                 },
                 x: { grid: { display: false } },
             },

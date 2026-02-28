@@ -44,4 +44,11 @@ class ReportController extends Controller
             'filters'    => $request->only('category_id', 'low_stock'),
         ]);
     }
+    public function cashflow(Request $request): Response
+    {
+        return Inertia::render('Reports/Cashflow', [
+            'data'    => $this->reportService->getCashflowReport($request->only('start_date', 'end_date')),
+            'filters' => $request->only('start_date', 'end_date'),
+        ]);
+    }
 }

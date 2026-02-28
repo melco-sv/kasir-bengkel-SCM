@@ -8,6 +8,8 @@ use App\Models\SaleItem;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Models\Purchase;
+
 
 class ReportService
 {
@@ -16,39 +18,36 @@ class ReportService
      */
     public function getDashboardStats(): array
     {
-        return Cache::remember('dashboard_stats', 300, function () {
-            $today     = Carbon::today();
-            $todayEnd  = Carbon::today()->endOfDay();
+        // Untuk production, ganti 0 kembali ke 300
+        return Cache::remember('dashboard_stats', 0, function () {
+            $today    = Carbon::today();
+            $todayEnd = Carbon::today()->endOfDay();
 
-            // Statistik hari ini
             $todaySales = Sale::whereBetween('date', [$today, $todayEnd])
                 ->where('status', 'completed')
                 ->selectRaw('COUNT(*) as count, COALESCE(SUM(total), 0) as revenue, COALESCE(SUM(gross_profit), 0) as profit')
                 ->first();
 
-            // Grafik 7 hari terakhir
             $salesChart = Sale::where('status', 'completed')
                 ->where('date', '>=', now()->subDays(6)->startOfDay())
-                ->selectRaw("DATE(date) as date, COUNT(*) as transactions, SUM(total) as revenue, SUM(gross_profit) as profit")
-                ->groupBy(DB::raw('DATE(date)'))
-                ->orderBy('date')
+                ->selectRaw("DATE(date) as sale_date, COUNT(*) as transactions, COALESCE(SUM(total), 0) as revenue, COALESCE(SUM(gross_profit), 0) as profit")
+                ->groupBy('sale_date')
+                ->orderBy('sale_date')
                 ->get()
-                ->keyBy('date');
+                ->keyBy('sale_date'); // ganti dari 'date' ke 'sale_date'
 
-            // Isi tanggal yang kosong
             $chartData = [];
             for ($i = 6; $i >= 0; $i--) {
-                $d          = now()->subDays($i)->format('Y-m-d');
+                $d           = now()->subDays($i)->format('Y-m-d');
                 $chartData[] = [
                     'date'         => $d,
                     'label'        => Carbon::parse($d)->isoFormat('D MMM'),
-                    'transactions' => $salesChart[$d]->transactions ?? 0,
+                    'transactions' => (int) ($salesChart[$d]->transactions ?? 0),
                     'revenue'      => (float) ($salesChart[$d]->revenue ?? 0),
                     'profit'       => (float) ($salesChart[$d]->profit ?? 0),
                 ];
             }
 
-            // Produk & jasa terlaris (30 hari)
             $topProducts = SaleItem::where('item_type', 'product')
                 ->where('created_at', '>=', now()->subDays(30))
                 ->selectRaw('product_id, item_name, SUM(quantity) as total_qty, SUM(subtotal) as total_revenue')
@@ -65,7 +64,6 @@ class ReportService
                 ->limit(5)
                 ->get();
 
-            // Stok menipis
             $lowStockProducts = Product::whereColumn('stock', '<=', 'minimum_stock')
                 ->where('is_active', true)
                 ->with('category')
@@ -170,6 +168,110 @@ class ReportService
         return [
             'products' => $products,
             'summary'  => $summary,
+        ];
+    }
+    public function getCashflowReport(array $filters): array
+    {
+        $startDate = Carbon::parse($filters['start_date'] ?? now()->startOfMonth());
+        $endDate   = Carbon::parse($filters['end_date'] ?? now()->endOfMonth())->endOfDay();
+
+        // Uang masuk dari penjualan
+        $salesIn = Sale::where('status', 'completed')
+            ->whereBetween('date', [$startDate, $endDate])
+            ->selectRaw('DATE(date) as tgl, SUM(total) as total, SUM(gross_profit) as profit, COUNT(*) as count')
+            ->groupBy('tgl')
+            ->orderBy('tgl')
+            ->get();
+
+        // Uang keluar dari pembelian stok
+        $purchasesOut = Purchase::whereBetween('date', [$startDate, $endDate])
+            ->selectRaw('DATE(date) as tgl, SUM(total) as total, COUNT(*) as count')
+            ->groupBy('tgl')
+            ->orderBy('tgl')
+            ->get();
+
+        // Summary
+        $totalIn    = $salesIn->sum('total');
+        $totalOut   = $purchasesOut->sum('total');
+        $netCashflow = $totalIn - $totalOut;
+
+        // Gabungkan per hari untuk chart
+        $allDates = collect();
+        $current  = $startDate->copy();
+        while ($current <= $endDate) {
+            $allDates->push($current->format('Y-m-d'));
+            $current->addDay();
+        }
+
+        // Batasi ke 90 hari untuk performa
+        if ($allDates->count() > 90) {
+            $allDates = $allDates->take(90);
+        }
+
+        $salesByDate    = $salesIn->keyBy('tgl');
+        $purchaseByDate = $purchasesOut->keyBy('tgl');
+
+        $chartData = $allDates->map(function ($date) use ($salesByDate, $purchaseByDate) {
+            return [
+                'date'     => $date,
+                'label'    => Carbon::parse($date)->isoFormat('D MMM'),
+                'cash_in'  => (float) ($salesByDate[$date]->total ?? 0),
+                'cash_out' => (float) ($purchaseByDate[$date]->total ?? 0),
+                'net'      => (float) ($salesByDate[$date]->total ?? 0) - (float) ($purchaseByDate[$date]->total ?? 0),
+            ];
+        })->values();
+
+        // Detail transaksi gabungan
+        $salesDetail = Sale::with('customer', 'user')
+            ->where('status', 'completed')
+            ->whereBetween('date', [$startDate, $endDate])
+            ->orderByDesc('date')
+            ->get()
+            ->map(fn($s) => [
+                'id'             => $s->id,
+                'date'           => $s->date,
+                'type'           => 'in',
+                'description'    => 'Penjualan ' . $s->invoice_number,
+                'reference'      => $s->invoice_number,
+                'party'          => $s->customer?->name ?? 'Umum',
+                'amount'         => (float) $s->total,
+                'payment_method' => $s->payment_method,
+            ]);
+
+        $purchaseDetail = Purchase::with('supplier', 'user')
+            ->whereBetween('date', [$startDate, $endDate])
+            ->orderByDesc('date')
+            ->get()
+            ->map(fn($p) => [
+                'id'             => $p->id,
+                'date'           => $p->date,
+                'type'           => 'out',
+                'description'    => 'Pembelian Stok ' . $p->invoice_number,
+                'reference'      => $p->invoice_number,
+                'party'          => $p->supplier?->name ?? '-',
+                'amount'         => (float) $p->total,  // ← ganti dari total_amount
+                'payment_method' => '-',
+            ]);
+
+        $transactions = $salesDetail->concat($purchaseDetail)
+            ->sortByDesc('date')
+            ->values();
+
+        return [
+            'summary' => [
+                'total_cash_in'   => $totalIn,
+                'total_cash_out'  => $totalOut,
+                'net_cashflow'    => $netCashflow,
+                'total_sales'     => $salesIn->sum('count'),
+                'total_purchases' => $purchasesOut->sum('count'),
+                'gross_profit'    => $salesIn->sum('profit'),
+            ],
+            'chart_data'   => $chartData,
+            'transactions' => $transactions,
+            'filters'      => [
+                'start_date' => $startDate->format('Y-m-d'),
+                'end_date'   => $endDate->format('Y-m-d'),
+            ],
         ];
     }
 }

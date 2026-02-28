@@ -27,11 +27,13 @@ class PosController extends Controller
     {
         return Inertia::render('POS/Index', [
             'cart'       => $this->saleService->getCartWithTotals(),
-            'categories' => Category::orderBy('name')->get(['id', 'name']),
-            'services'   => Service::where('is_active', true)->orderBy('name')->get(['id', 'name', 'price']),
+            'categories' => \App\Models\Category::orderBy('name')->get(['id', 'name']),
+            'services'   => \App\Models\Service::where('is_active', true)->orderBy('name')->get(['id', 'name', 'price']),
+            'products'   => \App\Models\Product::where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'code', 'selling_price', 'stock', 'unit', 'category_id']),
         ]);
     }
-
     /**
      * Scan barcode → tambah ke keranjang.
      */
@@ -44,6 +46,24 @@ class PosController extends Controller
             return back()->with('cart_updated', true);
         } catch (BusinessException $e) {
             return back()->withErrors(['scan_error' => $e->getUserMessage()]);
+        }
+    }
+
+    public function updatePrice(\Illuminate\Http\Request $request): RedirectResponse
+    {
+        $request->validate([
+            'key'   => 'required|string',
+            'price' => 'required|numeric|min:0',
+        ]);
+
+        try {
+            $this->saleService->updateCartItemPrice(
+                $request->key,
+                (float) $request->price
+            );
+            return redirect()->route('pos.index');
+        } catch (BusinessException $e) {
+            return back()->withErrors(['cart_error' => $e->getUserMessage()]);
         }
     }
 
@@ -86,6 +106,29 @@ class PosController extends Controller
         } catch (BusinessException $e) {
             return back()->withErrors(['cart_error' => $e->getUserMessage()]);
         }
+    }
+    public function newCart(): RedirectResponse
+    {
+        $this->saleService->createNewCart();
+        return redirect()->route('pos.index');
+    }
+
+    public function switchCart(Request $request): RedirectResponse
+    {
+        $this->saleService->switchCart($request->cart_id);
+        return redirect()->route('pos.index');
+    }
+
+    public function deleteCart(Request $request): RedirectResponse
+    {
+        $this->saleService->deleteCart($request->cart_id);
+        return redirect()->route('pos.index');
+    }
+
+    public function renameCart(Request $request): RedirectResponse
+    {
+        $this->saleService->renameCart($request->cart_id, $request->label);
+        return redirect()->route('pos.index');
     }
 
     /**

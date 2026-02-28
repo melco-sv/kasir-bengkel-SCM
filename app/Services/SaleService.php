@@ -15,29 +15,114 @@ use Illuminate\Support\Facades\Session;
 
 class SaleService
 {
-    private const CART_SESSION_KEY = 'pos_cart';
+    private const CART_SESSION_KEY = 'pos_carts';
+    private const ACTIVE_CART_KEY  = 'pos_active_cart';
 
     // -------------------------------------------------------
-    // CART MANAGEMENT (Session-based)
+    // MULTI-CART MANAGEMENT
     // -------------------------------------------------------
+
+    public function getAllCarts(): array
+    {
+        return Session::get(self::CART_SESSION_KEY, []);
+    }
+
+    public function getActiveCartId(): string
+    {
+        $carts = $this->getAllCarts();
+        $activeId = Session::get(self::ACTIVE_CART_KEY);
+        if ($activeId && isset($carts[$activeId])) return $activeId;
+        if (!empty($carts)) {
+            $firstId = array_key_first($carts);
+            Session::put(self::ACTIVE_CART_KEY, $firstId);
+            return $firstId;
+        }
+        return $this->createNewCart();
+    }
+
+    public function createNewCart(): string
+    {
+        $cartId = 'cart_' . uniqid();
+        $carts  = $this->getAllCarts();
+        $carts[$cartId] = $this->emptyCart($cartId);
+        Session::put(self::CART_SESSION_KEY, $carts);
+        Session::put(self::ACTIVE_CART_KEY, $cartId);
+        return $cartId;
+    }
+
+    public function switchCart(string $cartId): void
+    {
+        $carts = $this->getAllCarts();
+        if (isset($carts[$cartId])) {
+            Session::put(self::ACTIVE_CART_KEY, $cartId);
+        }
+    }
+
+    public function deleteCart(string $cartId): void
+    {
+        $carts = $this->getAllCarts();
+        unset($carts[$cartId]);
+        Session::put(self::CART_SESSION_KEY, $carts);
+
+        // Pindah ke cart lain jika aktif dihapus
+        if (Session::get(self::ACTIVE_CART_KEY) === $cartId) {
+            $newActive = array_key_first($carts);
+            if ($newActive) {
+                Session::put(self::ACTIVE_CART_KEY, $newActive);
+            } else {
+                $this->createNewCart();
+            }
+        }
+    }
+
+    public function renameCart(string $cartId, string $label): void
+    {
+        $carts = $this->getAllCarts();
+        if (isset($carts[$cartId])) {
+            $carts[$cartId]['label'] = $label;
+            Session::put(self::CART_SESSION_KEY, $carts);
+        }
+    }
+
+    private function emptyCart(string $cartId, string $label = ''): array
+    {
+        return [
+            'id'              => $cartId,
+            'label'           => $label ?: 'Order Baru',
+            'items'           => [],
+            'customer_id'     => null,
+            'customer_name'   => null,
+            'vehicle_id'      => null,
+            'discount_amount' => 0,
+            'tax_percentage'  => 0,
+            'payment_method'  => 'cash',
+            'notes'           => '',
+        ];
+    }
 
     public function getCart(): array
     {
-        return Session::get(self::CART_SESSION_KEY, [
-            'items'          => [],
-            'customer_id'    => null,
-            'vehicle_id'     => null,
-            'discount_amount' => 0,
-            'tax_percentage' => 0,
-            'payment_method' => 'cash',
-            'notes'          => '',
-        ]);
+        $cartId = $this->getActiveCartId();
+        $carts  = $this->getAllCarts();
+        return $carts[$cartId] ?? $this->emptyCart($cartId);
+    }
+
+    public function saveCart(array $cart): void
+    {
+        $carts = $this->getAllCarts();
+        $carts[$cart['id']] = $cart;
+        Session::put(self::CART_SESSION_KEY, $carts);
     }
 
     public function clearCart(): void
     {
-        Session::forget(self::CART_SESSION_KEY);
+        $cartId = $this->getActiveCartId();
+        $this->deleteCart($cartId);
     }
+
+    // -------------------------------------------------------
+    // CART OPERATIONS (Products & Services)
+    // -------------------------------------------------------
 
     /**
      * Tambah produk ke keranjang via barcode scan.
@@ -53,62 +138,83 @@ class SaleService
     /**
      * Tambah produk ke keranjang.
      */
-    public function addProductToCart(int $productId, int $quantity = 1): array
+    public function addProductToCart(int $productId, int $quantity = 1, ?float $customPrice = null): array
     {
         $product = Product::findOrFail($productId);
-
-        $cart = $this->getCart();
-        $key  = "product_{$productId}";
+        $cart    = $this->getCart();
+        $key     = "product_{$productId}";
 
         $currentQty = $cart['items'][$key]['quantity'] ?? 0;
         $newQty     = $currentQty + $quantity;
 
-        // Validasi stok sementara (pre-checkout check)
         if ($product->stock < $newQty) {
             throw new InsufficientStockException($product->name, $newQty, $product->stock);
         }
 
+        $price = $customPrice ?? (float) $product->selling_price;
+
         $cart['items'][$key] = [
-            'key'       => $key,
-            'type'      => 'product',
-            'id'        => $product->id,
-            'name'      => $product->name,
-            'code'      => $product->code,
-            'unit'      => $product->unit,
-            'price'     => (float) $product->selling_price,
-            'quantity'  => $newQty,
-            'subtotal'  => (float) $product->selling_price * $newQty,
-            'max_stock' => $product->stock,
+            'key'           => $key,
+            'type'          => 'product',
+            'id'            => $product->id,
+            'name'          => $product->name,
+            'code'          => $product->code,
+            'unit'          => $product->unit,
+            'price'         => $price,
+            'original_price' => (float) $product->selling_price,
+            'modal_price'   => (float) $product->purchase_price,
+            'quantity'      => $newQty,
+            'subtotal'      => $price * $newQty,
+            'max_stock'     => $product->stock,
+            'is_custom_price' => $customPrice !== null,
         ];
 
-        Session::put(self::CART_SESSION_KEY, $cart);
+        $this->saveCart($cart);
         return $this->getCartWithTotals();
     }
 
+    public function updateCartItemPrice(string $key, float $newPrice): array
+    {
+        $cart = $this->getCart();
+
+        if (!isset($cart['items'][$key])) {
+            throw new BusinessException("Item tidak ditemukan di keranjang.");
+        }
+
+        $item                            = $cart['items'][$key];
+        $cart['items'][$key]['price']    = $newPrice;
+        $cart['items'][$key]['subtotal'] = $newPrice * $item['quantity'];
+        $cart['items'][$key]['is_custom_price'] = true;
+
+        $this->saveCart($cart);
+        return $this->getCartWithTotals();
+    }
     /**
      * Tambah jasa ke keranjang.
      */
     public function addServiceToCart(int $serviceId, int $quantity = 1): array
     {
         $service = Service::findOrFail($serviceId);
-
-        $cart = $this->getCart();
-        $key  = "service_{$serviceId}";
+        $cart    = $this->getCart();
+        $key     = "service_{$serviceId}";
 
         $currentQty = $cart['items'][$key]['quantity'] ?? 0;
         $newQty     = $currentQty + $quantity;
 
         $cart['items'][$key] = [
-            'key'      => $key,
-            'type'     => 'service',
-            'id'       => $service->id,
-            'name'     => $service->name,
-            'price'    => (float) $service->price,
-            'quantity' => $newQty,
-            'subtotal' => (float) $service->price * $newQty,
+            'key'             => $key,
+            'type'            => 'service',
+            'id'              => $service->id,
+            'name'            => $service->name,
+            'price'           => (float) $service->price,
+            'original_price'  => (float) $service->price,
+            'modal_price'     => 0,
+            'quantity'        => $newQty,
+            'subtotal'        => (float) $service->price * $newQty,
+            'is_custom_price' => false,
         ];
 
-        Session::put(self::CART_SESSION_KEY, $cart);
+        $this->saveCart($cart);
         return $this->getCartWithTotals();
     }
 
@@ -142,7 +248,7 @@ class SaleService
         $cart['items'][$key]['quantity'] = $quantity;
         $cart['items'][$key]['subtotal'] = $item['price'] * $quantity;
 
-        Session::put(self::CART_SESSION_KEY, $cart);
+        $this->saveCart($cart);
         return $this->getCartWithTotals();
     }
 
@@ -153,7 +259,7 @@ class SaleService
     {
         $cart = $this->getCart();
         unset($cart['items'][$key]);
-        Session::put(self::CART_SESSION_KEY, $cart);
+        $this->saveCart($cart);
         return $this->getCartWithTotals();
     }
 
@@ -163,45 +269,67 @@ class SaleService
     public function updateCartMeta(array $meta): array
     {
         $cart = $this->getCart();
-        $cart = array_merge($cart, array_intersect_key($meta, array_flip([
-            'customer_id',
-            'vehicle_id',
-            'discount_amount',
-            'tax_percentage',
-            'payment_method',
-            'notes',
-        ])));
-        Session::put(self::CART_SESSION_KEY, $cart);
+        foreach (['customer_id', 'customer_name', 'vehicle_id', 'discount_amount', 'tax_percentage', 'payment_method', 'notes'] as $field) {
+            if (array_key_exists($field, $meta)) $cart[$field] = $meta[$field];
+        }
+        // Update label cart dengan nama customer jika ada
+        if (isset($meta['customer_name']) && $meta['customer_name']) {
+            $cart['label'] = $meta['customer_name'];
+        }
+        $this->saveCart($cart);
         return $this->getCartWithTotals();
     }
 
     /**
-     * Hitung total keranjang.
+     * Hitung total keranjang dan sertakan semua cart untuk tab.
      */
     public function getCartWithTotals(): array
     {
         $cart     = $this->getCart();
+        $allCarts = $this->getAllCarts();
         $subtotal = collect($cart['items'])->sum('subtotal');
 
         $discountAmount = min((float) ($cart['discount_amount'] ?? 0), $subtotal);
         $afterDiscount  = $subtotal - $discountAmount;
+        $taxPercentage  = (float) ($cart['tax_percentage'] ?? 0);
+        $taxAmount      = round($afterDiscount * ($taxPercentage / 100), 2);
+        $total          = $afterDiscount + $taxAmount;
 
-        $taxPercentage = (float) ($cart['tax_percentage'] ?? 0);
-        $taxAmount     = round($afterDiscount * ($taxPercentage / 100), 2);
-        $total         = $afterDiscount + $taxAmount;
+        // Pastikan semua item punya field yang dibutuhkan
+        $items = array_map(function ($item) {
+            return array_merge([
+                'modal_price'     => 0,
+                'original_price'  => $item['price'] ?? 0,
+                'is_custom_price' => false,
+            ], $item);
+        }, $cart['items']);
+
+        $cartSummaries = [];
+        foreach ($allCarts as $id => $c) {
+            $cartSummaries[] = [
+                'id'            => $id,
+                'label'         => $c['label'],
+                'item_count'    => count($c['items']),
+                'total'         => collect($c['items'])->sum('subtotal'),
+                'customer_name' => $c['customer_name'] ?? null,
+                'is_active'     => $id === $this->getActiveCartId(),
+            ];
+        }
 
         return array_merge($cart, [
-            'subtotal'       => round($subtotal, 2),
+            'subtotal'        => round($subtotal, 2),
             'discount_amount' => round($discountAmount, 2),
-            'tax_percentage' => $taxPercentage,
-            'tax_amount'     => round($taxAmount, 2),
-            'total'          => round($total, 2),
-            'items'          => array_values($cart['items']),
+            'tax_percentage'  => $taxPercentage,
+            'tax_amount'      => round($taxAmount, 2),
+            'total'           => round($total, 2),
+            'items'           => array_values($items),
+            'all_carts'       => $cartSummaries,
+            'active_cart_id'  => $this->getActiveCartId(),
         ]);
     }
 
     // -------------------------------------------------------
-    // CHECKOUT (Core FIFO logic)
+    // CHECKOUT (Core FIFO logic) – tidak berubah
     // -------------------------------------------------------
 
     /**

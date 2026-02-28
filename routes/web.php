@@ -1,7 +1,4 @@
 <?php
-// ============================================================
-// FILE: routes/web.php
-// ============================================================
 
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
@@ -12,10 +9,9 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\VehicleController;
+use App\Http\Controllers\SaleController;
 use Illuminate\Support\Facades\Route;
 
-
-// Redirect root ke dashboard
 Route::redirect('/', '/dashboard');
 
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -34,16 +30,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/update-item',   [PosController::class, 'updateItem'])->name('update-item');
         Route::post('/remove-item',   [PosController::class, 'removeItem'])->name('remove-item');
         Route::post('/update-meta',   [PosController::class, 'updateMeta'])->name('update-meta');
+        Route::post('/update-price',  [PosController::class, 'updatePrice'])->name('update-price');
         Route::post('/checkout',      [PosController::class, 'checkout'])->name('checkout');
         Route::post('/clear-cart',    [PosController::class, 'clearCart'])->name('clear-cart');
         Route::get('/receipt/{sale}', [PosController::class, 'receipt'])->name('receipt');
-        // JSON endpoint untuk produk search
+        Route::post('/new-cart',      [PosController::class, 'newCart'])->name('new-cart');
+        Route::post('/switch-cart',   [PosController::class, 'switchCart'])->name('switch-cart');
+        Route::post('/delete-cart',   [PosController::class, 'deleteCart'])->name('delete-cart');
+        Route::post('/rename-cart',   [PosController::class, 'renameCart'])->name('rename-cart');
         Route::get('/search-products', [PosController::class, 'searchProducts'])->name('search-products');
     });
+
+    // Sales detail & receipt
+    Route::get('sales/{sale}',         [SaleController::class, 'show'])->name('sales.show');
+    Route::get('sales/{sale}/receipt', [SaleController::class, 'receipt'])->name('sales.receipt');
 
     // -------------------------------------------------------
     // Produk
     // -------------------------------------------------------
+    Route::post('products/update-barcode', [ProductController::class, 'updateBarcode'])->name('products.update-barcode');
     Route::resource('products', ProductController::class)->except(['show']);
 
     // -------------------------------------------------------
@@ -54,8 +59,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // -------------------------------------------------------
     // Pelanggan & Kendaraan
     // -------------------------------------------------------
-    Route::resource('customers', CustomerController::class)->except(['create', 'edit']);
     Route::get('/customers/search', [CustomerController::class, 'search'])->name('customers.search');
+    Route::resource('customers', CustomerController::class)->except(['create', 'edit']);
     Route::resource('customers.vehicles', VehicleController::class)->except(['show', 'create', 'edit']);
 
     // -------------------------------------------------------
@@ -72,11 +77,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Laporan
     // -------------------------------------------------------
     Route::prefix('reports')->name('reports.')->group(function () {
-        Route::get('/sales',        [ReportController::class, 'sales'])->name('sales');
-        Route::get('/profit-loss',  [ReportController::class, 'profitLoss'])->name('profit-loss');
-        Route::get('/stock',        [ReportController::class, 'stock'])->name('stock');
+        Route::get('/sales',       [ReportController::class, 'sales'])->name('sales');
+        Route::get('/profit-loss', [ReportController::class, 'profitLoss'])->name('profit-loss');
+        Route::get('/stock',       [ReportController::class, 'stock'])->name('stock');
+        Route::get('/cashflow',    [ReportController::class, 'cashflow'])->name('cashflow');
     });
 });
 
-// Auth routes (Breeze/Jetstream)
 require __DIR__ . '/auth.php';
