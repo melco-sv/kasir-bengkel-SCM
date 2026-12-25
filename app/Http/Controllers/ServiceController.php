@@ -13,7 +13,7 @@ class ServiceController extends Controller
 {
     public function index(Request $request): Response
     {
-        $services = Service::when($request->search, fn($q, $s) => $q->where('name', 'like', "%{$s}%"))
+        $services = Service::when($request->search, fn($q, $s) => $q->whereLike('name', "%{$s}%"))
             ->latest()
             ->paginate(15)
             ->withQueryString();

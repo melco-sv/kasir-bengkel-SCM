@@ -15,7 +15,7 @@ class CustomerController extends Controller
     {
         $customers = Customer::withCount('vehicles', 'sales')
             ->when($request->search, fn($q, $s) => $q->where(function ($q) use ($s) {
-                $q->where('name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%");
+                $q->whereLike('name', "%{$s}%")->orWhereLike('phone', "%{$s}%");
             }))
             ->latest()
             ->paginate(15)
@@ -59,8 +59,8 @@ class CustomerController extends Controller
      */
     public function search(Request $request)
     {
-        $customers = Customer::where('name', 'like', '%' . $request->q . '%')
-            ->orWhere('phone', 'like', '%' . $request->q . '%')
+        $customers = Customer::whereLike('name', '%' . $request->q . '%')
+            ->orWhereLike('phone', '%' . $request->q . '%')
             ->limit(10)
             ->get(['id', 'name', 'phone']);
 

@@ -146,14 +146,20 @@ class PosController extends Controller
      */
     public function updateMeta(Request $request): RedirectResponse
     {
-        $this->saleService->updateCartMeta($request->only([
-            'customer_id',
-            'vehicle_id',
-            'discount_amount',
-            'tax_percentage',
-            'payment_method',
-            'notes',
-        ]));
+        $data = $request->validate([
+            'customer_id'     => 'nullable|integer|exists:customers,id',
+            'vehicle_id'      => 'nullable|integer|exists:vehicles,id',
+            'discount_amount' => 'nullable|numeric|min:0',
+            'tax_percentage'  => 'nullable|numeric|min:0|max:100',
+            'payment_method'  => 'nullable|in:cash,qris,debit',
+            'notes'           => 'nullable|string|max:500',
+        ], [
+            'discount_amount.min' => 'Diskon tidak boleh negatif.',
+            'tax_percentage.min'  => 'Pajak tidak boleh negatif.',
+            'tax_percentage.max'  => 'Pajak maksimal 100%.',
+        ]);
+
+        $this->saleService->updateCartMeta($data);
         return back();
     }
 

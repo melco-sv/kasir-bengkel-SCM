@@ -20,8 +20,8 @@ class ProductService
         return Product::with('category')
             ->when($filters['search'] ?? null, function ($q, $search) {
                 $q->where(function ($q) use ($search) {
-                    $q->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%");
+                    $q->whereLike('name', "%{$search}%")
+                        ->orWhereLike('code', "%{$search}%");
                 });
             })
             ->when($filters['category_id'] ?? null, fn($q, $v) => $q->where('category_id', $v))
@@ -103,6 +103,9 @@ class ProductService
                 $data['image'] = $data['image']->store('products', 'public');
             }
 
+            // Kunci produk agar stok tidak berubah oleh kasir selama dihitung
+            $product = Product::lockForUpdate()->findOrFail($product->id);
+
             // Hitung stok
             $stockMode = $data['stock_mode'] ?? 'add';
             if ($stockMode === 'add') {
@@ -122,6 +125,11 @@ class ProductService
                 }
             } elseif ($stockMode === 'set') {
                 $data['stock'] = (int) ($data['stock_set'] ?? $product->stock);
+                $this->syncBatchesToStock(
+                    $product,
+                    $data['stock'],
+                    $data['purchase_price'] ?? $product->purchase_price
+                );
             }
 
             // Simpan barcode tambahan
@@ -161,6 +169,43 @@ class ProductService
     }
 
     /**
+     * Samakan total sisa batch dengan stok hasil hitung fisik.
+     * Kelebihan dicatat sebagai batch baru, kekurangan diambil dari batch terlama (FIFO).
+     */
+    private function syncBatchesToStock(Product $product, int $stock, $purchasePrice): void
+    {
+        $batches = ProductBatch::where('product_id', $product->id)
+            ->where('remaining_quantity', '>', 0)
+            ->orderBy('batch_date')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $difference = $stock - (int) $batches->sum('remaining_quantity');
+
+        if ($difference > 0) {
+            ProductBatch::create([
+                'product_id'         => $product->id,
+                'purchase_item_id'   => null,
+                'initial_quantity'   => $difference,
+                'remaining_quantity' => $difference,
+                'purchase_price'     => $purchasePrice,
+                'batch_date'         => now()->toDateString(),
+            ]);
+            return;
+        }
+
+        $excess = -$difference;
+        foreach ($batches as $batch) {
+            if ($excess <= 0) break;
+
+            $reduce = min($excess, $batch->remaining_quantity);
+            $batch->decrement('remaining_quantity', $reduce);
+            $excess -= $reduce;
+        }
+    }
+
+    /**
      * Hapus produk (soft delete).
      */
     public function delete(Product $product): void
@@ -178,8 +223,8 @@ class ProductService
     {
         return Product::where('is_active', true)
             ->when($search, fn($q) => $q->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%");
+                $q->whereLike('name', "%{$search}%")
+                    ->orWhereLike('code', "%{$search}%");
             }))
             ->orderBy('name')
             ->limit(20)

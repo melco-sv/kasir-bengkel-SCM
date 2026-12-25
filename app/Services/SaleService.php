@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\BusinessException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\InvalidTransactionException;
 use App\Models\Product;
@@ -10,6 +11,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SaleItemBatch;
 use App\Models\Service;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 
@@ -17,6 +19,7 @@ class SaleService
 {
     private const CART_SESSION_KEY = 'pos_carts';
     private const ACTIVE_CART_KEY  = 'pos_active_cart';
+    private const CHECKOUT_ATTEMPTS = 10;
 
     // -------------------------------------------------------
     // MULTI-CART MANAGEMENT
@@ -149,6 +152,12 @@ class SaleService
 
         if ($product->stock < $newQty) {
             throw new InsufficientStockException($product->name, $newQty, $product->stock);
+        }
+
+        // Harga nego yang sudah diisi kasir tetap dipakai saat produk ditambah lagi
+        $existing = $cart['items'][$key] ?? null;
+        if ($customPrice === null && ($existing['is_custom_price'] ?? false)) {
+            $customPrice = (float) $existing['price'];
         }
 
         $price = $customPrice ?? (float) $product->selling_price;
@@ -289,9 +298,9 @@ class SaleService
         $allCarts = $this->getAllCarts();
         $subtotal = collect($cart['items'])->sum('subtotal');
 
-        $discountAmount = min((float) ($cart['discount_amount'] ?? 0), $subtotal);
+        $discountAmount = min(max(0, (float) ($cart['discount_amount'] ?? 0)), $subtotal);
         $afterDiscount  = $subtotal - $discountAmount;
-        $taxPercentage  = (float) ($cart['tax_percentage'] ?? 0);
+        $taxPercentage  = max(0, (float) ($cart['tax_percentage'] ?? 0));
         $taxAmount      = round($afterDiscount * ($taxPercentage / 100), 2);
         $total          = $afterDiscount + $taxAmount;
 
@@ -356,7 +365,7 @@ class SaleService
             );
         }
 
-        return DB::transaction(function () use ($cart, $checkoutData, $amountPaid, $paymentMethod, $userId) {
+        $process = fn() => DB::transaction(function () use ($cart, $checkoutData, $amountPaid, $paymentMethod, $userId) {
             // Validasi semua stok produk sebelum proses (atomic check)
             foreach ($cart['items'] as $item) {
                 if ($item['type'] === 'product') {
@@ -405,8 +414,8 @@ class SaleService
                 }
             }
 
-            // Update total HPP dan laba kotor
-            $grossProfit = $cart['subtotal'] - $totalCogs;
+            // Laba kotor = penjualan setelah diskon - HPP (pajak bukan laba)
+            $grossProfit = $cart['subtotal'] - $cart['discount_amount'] - $totalCogs;
             $sale->update([
                 'total_cogs'   => $totalCogs,
                 'gross_profit' => $grossProfit,
@@ -416,6 +425,14 @@ class SaleService
 
             return $sale->load('items.product', 'items.service', 'customer', 'vehicle', 'user');
         });
+
+        // Kasir lain bisa memakai nomor invoice yang sama lebih dulu: ulangi dengan nomor berikutnya
+        return retry(
+            self::CHECKOUT_ATTEMPTS,
+            $process,
+            fn() => random_int(10, 50),
+            fn($e) => $e instanceof UniqueConstraintViolationException
+        );
     }
 
     /**
@@ -512,7 +529,8 @@ class SaleService
         $date   = now()->format('Ymd');
         $prefix = "INV-{$date}-";
 
-        $last = Sale::where('invoice_number', 'like', "{$prefix}%")
+        $last = Sale::withTrashed()
+            ->where('invoice_number', 'like', "{$prefix}%")
             ->orderByDesc('invoice_number')
             ->value('invoice_number');
 

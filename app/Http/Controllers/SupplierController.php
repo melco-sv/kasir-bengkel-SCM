@@ -14,7 +14,7 @@ class SupplierController extends Controller
     public function index(Request $request): Response
     {
         $suppliers = Supplier::withCount('purchases')
-            ->when($request->search, fn($q, $s) => $q->where('name', 'like', "%{$s}%"))
+            ->when($request->search, fn($q, $s) => $q->whereLike('name', "%{$s}%"))
             ->latest()
             ->paginate(15)
             ->withQueryString();

@@ -1088,6 +1088,9 @@ function applyDiscount() {
             onSuccess: (page) => {
                 cart.value = page.props.cart;
             },
+            onError: (errors) => {
+                alert(errors.discount_amount || "Diskon tidak valid");
+            },
         },
     );
 }
@@ -1100,6 +1103,9 @@ function applyTax() {
             preserveScroll: true,
             onSuccess: (page) => {
                 cart.value = page.props.cart;
+            },
+            onError: (errors) => {
+                alert(errors.tax_percentage || "Pajak tidak valid");
             },
         },
     );

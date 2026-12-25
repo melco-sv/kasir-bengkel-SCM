@@ -1,0 +1,102 @@
+#![allow(dead_code)]
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use scm_api::{AppState, router};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+pub const ORIGIN: &str = "http://localhost:3000";
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub cookie: Option<String>,
+    pub body: Value,
+}
+
+pub struct Client {
+    app: Router,
+    pub cookie: Option<String>,
+}
+
+impl Client {
+    pub fn new(db: PgPool) -> Self {
+        Self {
+            app: router(AppState::new(
+                db,
+                ORIGIN.into(),
+                std::env::temp_dir().join("scm-api-test"),
+            )),
+            cookie: None,
+        }
+    }
+
+    pub async fn logged_in(db: PgPool) -> Self {
+        let mut client = Self::new(db);
+        let reply = client.login("pemilik@example.com", "rahasia-uji").await;
+        assert_eq!(reply.status, StatusCode::OK);
+        let cookie = reply.cookie.unwrap();
+        client.cookie = Some(cookie.split(';').next().unwrap().to_owned());
+        client
+    }
+
+    pub async fn send(&self, method: &str, uri: &str, origin: &str, body: Option<Value>) -> Reply {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::ORIGIN, origin);
+        if let Some(cookie) = &self.cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let body = match body {
+            Some(json) => {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json.to_string())
+            }
+            None => Body::empty(),
+        };
+        let response = self
+            .app
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .map(|c| c.to_str().unwrap().to_owned());
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            cookie,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    pub async fn login(&self, email: &str, password: &str) -> Reply {
+        let body = json!({ "email": email, "password": password });
+        self.send("POST", "/api/login", ORIGIN, Some(body)).await
+    }
+
+    pub async fn get(&self, uri: &str) -> Reply {
+        self.send("GET", uri, ORIGIN, None).await
+    }
+
+    pub async fn post(&self, uri: &str, body: Value) -> Reply {
+        self.send("POST", uri, ORIGIN, Some(body)).await
+    }
+
+    pub async fn put(&self, uri: &str, body: Value) -> Reply {
+        self.send("PUT", uri, ORIGIN, Some(body)).await
+    }
+
+    pub async fn delete(&self, uri: &str) -> Reply {
+        self.send("DELETE", uri, ORIGIN, None).await
+    }
+}

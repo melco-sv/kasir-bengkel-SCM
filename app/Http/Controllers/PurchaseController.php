@@ -21,7 +21,7 @@ class PurchaseController extends Controller
     public function index(Request $request): Response
     {
         $purchases = Purchase::with('supplier', 'user')
-            ->when($request->search, fn($q, $s) => $q->where('invoice_number', 'like', "%{$s}%"))
+            ->when($request->search, fn($q, $s) => $q->whereLike('invoice_number', "%{$s}%"))
             ->when($request->supplier_id, fn($q, $v) => $q->where('supplier_id', $v))
             ->latest('date')
             ->paginate(15)

@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Segoe UI", Roboto, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --color-chart-1: #2a78d6;
+  --color-chart-2: #eb6834;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  button:not(:disabled),
+  summary,
+  label:has(input[type="checkbox"], input[type="radio"]) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .field {
+    @apply block min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-500 disabled:bg-gray-100;
+  }
+
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-blue-600 text-white hover:bg-blue-700;
+  }
+
+  .btn-secondary {
+    @apply border-gray-300 bg-white text-gray-800 hover:bg-gray-100;
+  }
+
+  .btn-danger {
+    @apply bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .btn-ghost {
+    @apply text-blue-700 hover:bg-blue-50;
+  }
+
+  .card {
+    @apply rounded-2xl border border-gray-200 bg-white;
+  }
+}
+
+/* Struk mengikuti lebar kertas printer kasir (58 mm atau 80 mm). */
+@media print {
+  @page {
+    margin: 3mm;
+  }
+
+  body {
+    background: white !important;
+  }
+}
