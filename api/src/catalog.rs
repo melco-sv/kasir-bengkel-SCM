@@ -8,6 +8,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderName, StatusCode, header},
 };
+use chrono::NaiveDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgConnection};
@@ -22,10 +23,11 @@ use crate::{
     error::ApiError,
     now_local,
     people::changed,
+    quick,
 };
 
 pub const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
-const CODE_TAKEN: &str = "Kode sudah dipakai, mungkin oleh produk yang sudah dihapus.";
+pub const CODE_TAKEN: &str = "Kode sudah dipakai, mungkin oleh produk yang sudah dihapus.";
 const BARCODE_TAKEN: &str = "Barcode sudah dipakai produk lain.";
 
 // ---------------------------------------------------------------- Katalog kasir
@@ -71,21 +73,15 @@ pub async fn catalog(
     user: CurrentUser,
     State(state): State<AppState>,
 ) -> Result<Json<Catalog>, ApiError> {
-    let products = sqlx::query_as(
-        "SELECT p.id, p.category_id, p.code, p.name, p.unit,
-                CASE WHEN $1 THEN p.purchase_price END AS purchase_price, p.selling_price, p.stock,
-                array(SELECT b.barcode::text FROM product_barcodes b WHERE b.product_id = p.id ORDER BY b.id) AS barcodes
-         FROM products p WHERE p.is_active AND p.deleted_at IS NULL ORDER BY p.name, p.id",
-    )
-    .bind(user.can_manage_stock)
-    .fetch_all(&state.db)
-    .await?;
+    let mut connection = state.db.acquire().await?;
+    let products = catalog_products(&mut connection, user.can_manage_stock, None).await?;
     let services = sqlx::query_as(
         "SELECT id, name, price, description, is_active FROM services
          WHERE is_active AND deleted_at IS NULL ORDER BY name, id",
     )
-    .fetch_all(&state.db)
+    .fetch_all(&mut *connection)
     .await?;
+    drop(connection);
     let Json(categories) = list_categories(user, State(state)).await?;
     Ok(Json(Catalog {
         categories,
@@ -94,13 +90,35 @@ pub async fn catalog(
     }))
 }
 
+/// Produk yang dijual, atau hanya produk `only`. Harga beli yang belum diketahui dikirim kosong.
+pub async fn catalog_products(
+    db: &mut PgConnection,
+    with_cost: bool,
+    only: Option<i64>,
+) -> Result<Vec<CatalogProduct>, ApiError> {
+    Ok(sqlx::query_as(
+        "SELECT p.id, p.category_id, p.code, p.name, p.unit,
+                CASE WHEN $1 AND NOT (p.is_incomplete AND p.purchase_price = 0) THEN p.purchase_price END AS purchase_price,
+                p.selling_price, p.stock,
+                array(SELECT b.barcode::text FROM product_barcodes b WHERE b.product_id = p.id ORDER BY b.id) AS barcodes
+         FROM products p WHERE p.is_active AND p.deleted_at IS NULL AND ($2::bigint IS NULL OR p.id = $2)
+         ORDER BY p.name, p.id",
+    )
+    .bind(with_cost)
+    .bind(only)
+    .fetch_all(db)
+    .await?)
+}
+
 pub async fn list_categories(
     _: CurrentUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<Category>>, ApiError> {
-    let categories = sqlx::query_as("SELECT id, name FROM categories ORDER BY name")
-        .fetch_all(&state.db)
-        .await?;
+    let categories =
+        sqlx::query_as("SELECT id, name FROM categories WHERE slug <> $1 ORDER BY name")
+            .bind(quick::HOLDING_CATEGORY)
+            .fetch_all(&state.db)
+            .await?;
     Ok(Json(categories))
 }
 
@@ -112,6 +130,9 @@ pub struct ProductFilter {
     category_id: Option<i64>,
     #[serde(default)]
     low_stock: bool,
+    /// Hanya barang tambahan dari kasir yang datanya belum dilengkapi.
+    #[serde(default)]
+    incomplete: bool,
     page: Option<i64>,
 }
 
@@ -129,6 +150,9 @@ pub struct ProductRow {
     minimum_stock: i32,
     is_active: bool,
     image: Option<String>,
+    is_incomplete: bool,
+    added_by: Option<String>,
+    created_at: Option<NaiveDateTime>,
 }
 
 #[derive(Serialize)]
@@ -194,24 +218,29 @@ pub async fn list_products(
     let total = sqlx::query_scalar(
         "SELECT count(*) FROM products
          WHERE deleted_at IS NULL AND (name ILIKE $1 OR code ILIKE $1)
-           AND ($2::bigint IS NULL OR category_id = $2) AND (NOT $3 OR stock <= minimum_stock)",
+           AND ($2::bigint IS NULL OR category_id = $2) AND (NOT $3 OR stock <= minimum_stock)
+           AND (NOT $4 OR is_incomplete)",
     )
     .bind(&pattern)
     .bind(filter.category_id)
     .bind(filter.low_stock)
+    .bind(filter.incomplete)
     .fetch_one(&state.db)
     .await?;
     let items = sqlx::query_as(
         "SELECT p.id, p.category_id, c.name AS category, p.code, p.name, p.unit, p.purchase_price,
-                p.selling_price, p.stock, p.minimum_stock, p.is_active, p.image
-         FROM products p JOIN categories c ON c.id = p.category_id
+                p.selling_price, p.stock, p.minimum_stock, p.is_active, p.image, p.is_incomplete, u.name AS added_by,
+                p.created_at
+         FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN users u ON u.id = p.added_by
          WHERE p.deleted_at IS NULL AND (p.name ILIKE $1 OR p.code ILIKE $1)
            AND ($2::bigint IS NULL OR p.category_id = $2) AND (NOT $3 OR p.stock <= p.minimum_stock)
-         ORDER BY p.created_at DESC NULLS LAST, p.id DESC LIMIT $4 OFFSET $5",
+           AND (NOT $4 OR p.is_incomplete)
+         ORDER BY p.created_at DESC NULLS LAST, p.id DESC LIMIT $5 OFFSET $6",
     )
     .bind(&pattern)
     .bind(filter.category_id)
     .bind(filter.low_stock)
+    .bind(filter.incomplete)
     .bind(PAGE_SIZE)
     .bind((page - 1) * PAGE_SIZE)
     .fetch_all(&state.db)
@@ -231,8 +260,9 @@ pub async fn show_product(
 ) -> Result<Json<ProductDetail>, ApiError> {
     let product = sqlx::query_as(
         "SELECT p.id, p.category_id, c.name AS category, p.code, p.name, p.unit, p.purchase_price,
-                p.selling_price, p.stock, p.minimum_stock, p.is_active, p.image
-         FROM products p JOIN categories c ON c.id = p.category_id
+                p.selling_price, p.stock, p.minimum_stock, p.is_active, p.image, p.is_incomplete, u.name AS added_by,
+                p.created_at
+         FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN users u ON u.id = p.added_by
          WHERE p.id = $1 AND p.deleted_at IS NULL",
     )
     .bind(id)
@@ -283,6 +313,7 @@ pub async fn create_product(
     Ok((StatusCode::CREATED, Json(Created { id })))
 }
 
+/// Menyimpan barang tambahan dari kasir di sini sekaligus menandai datanya sudah lengkap.
 pub async fn update_product(
     _: StockManager,
     State(state): State<AppState>,
@@ -291,11 +322,13 @@ pub async fn update_product(
 ) -> Result<StatusCode, ApiError> {
     let input = input.validate()?;
     let mut tx = state.db.begin().await?;
+    let incomplete = quick::lock_incomplete(&mut tx, id).await?;
     check_category(&mut tx, input.category_id).await?;
-    let result = sqlx::query(
+    sqlx::query(
         "UPDATE products SET category_id = $2, code = $3, name = $4, unit = $5, purchase_price = $6,
-                selling_price = $7, minimum_stock = $8, is_active = $9, updated_at = $10
-         WHERE id = $1 AND deleted_at IS NULL",
+                selling_price = $7, minimum_stock = $8, is_active = $9, is_incomplete = false,
+                updated_at = $10
+         WHERE id = $1",
     )
     .bind(id)
     .bind(input.category_id)
@@ -310,7 +343,9 @@ pub async fn update_product(
     .execute(&mut *tx)
     .await
     .map_err(ApiError::unique(CODE_TAKEN))?;
-    changed(result.rows_affected())?;
+    if incomplete {
+        quick::fill_costs(&mut tx, id, input.purchase_price).await?;
+    }
     sqlx::query("DELETE FROM product_barcodes WHERE product_id = $1 AND barcode <> ALL($2)")
         .bind(id)
         .bind(&input.barcodes)
@@ -336,11 +371,13 @@ pub async fn delete_product(
     changed(result.rows_affected())
 }
 
-async fn check_category(tx: &mut PgConnection, id: i64) -> Result<(), ApiError> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM categories WHERE id = $1)")
-        .bind(id)
-        .fetch_one(tx)
-        .await?;
+pub async fn check_category(tx: &mut PgConnection, id: i64) -> Result<(), ApiError> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM categories WHERE id = $1 AND slug <> $2)")
+            .bind(id)
+            .bind(quick::HOLDING_CATEGORY)
+            .fetch_one(tx)
+            .await?;
     if exists {
         Ok(())
     } else {
@@ -399,7 +436,7 @@ async fn add_codes(tx: &mut PgConnection, id: i64, codes: &[String]) -> Result<(
     Ok(())
 }
 
-async fn check_code_is_not_barcode(
+pub async fn check_code_is_not_barcode(
     tx: &mut PgConnection,
     id: i64,
     code: &str,
@@ -505,7 +542,7 @@ async fn lock_product(tx: &mut PgConnection, id: i64) -> Result<Decimal, ApiErro
     .ok_or(ApiError::NotFound)
 }
 
-async fn insert_batch(
+pub async fn insert_batch(
     tx: &mut PgConnection,
     product_id: i64,
     amount: i32,

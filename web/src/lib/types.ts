@@ -23,6 +23,14 @@ export type BackupStatus = {
   copy_late: boolean;
 };
 
+export type PrinterDevice = {
+  kind: "usb" | "windows" | "serial" | "network";
+  target: string;
+  name: string;
+};
+
+export type PrinterConfig = PrinterDevice & { paper: 58 | 80; cut: boolean; auto_print: boolean };
+
 export type Category = { id: number; name: string };
 
 export type CatalogProduct = {
@@ -54,6 +62,10 @@ export type Product = Omit<CatalogProduct, "barcodes" | "purchase_price"> & {
   minimum_stock: number;
   is_active: boolean;
   image: string | null;
+  /** Ditambahkan dari kasir dan belum dilengkapi. */
+  is_incomplete: boolean;
+  added_by: string | null;
+  created_at: string | null;
 };
 
 export type ProductDetail = Product & { barcodes: string[] };
@@ -240,7 +252,7 @@ export type ProfitLoss = {
 
 export type StockReport = {
   summary: { products: number; low_stock: number; value: Money };
-  products: Page<Omit<Product, "category_id" | "is_active" | "image">>;
+  products: Page<Omit<Product, "category_id" | "is_active" | "image" | "is_incomplete" | "added_by" | "created_at">>;
 };
 
 export type Cashflow = {

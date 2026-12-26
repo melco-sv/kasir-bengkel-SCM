@@ -46,6 +46,10 @@ async fn main() -> Result<(), BoxError> {
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../storage/app/private/cadangan"),
         PathBuf::from,
     );
+    let printer_file = env::var_os("PRINTER_FILE").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../storage/app/private/printer.json"),
+        PathBuf::from,
+    );
     let web_origin = env::var("WEB_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".into());
     let port: u16 = env::var("API_PORT")
         .unwrap_or_else(|_| "8081".into())
@@ -55,7 +59,13 @@ async fn main() -> Result<(), BoxError> {
     tracing::info!("API berjalan di http://{}", listener.local_addr()?);
     axum::serve(
         listener,
-        router(AppState::new(db, web_origin, upload_dir, backup_dir)),
+        router(AppState::new(
+            db,
+            web_origin,
+            upload_dir,
+            backup_dir,
+            printer_file,
+        )),
     )
     .with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;

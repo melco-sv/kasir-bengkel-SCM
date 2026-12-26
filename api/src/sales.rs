@@ -25,74 +25,74 @@ use crate::{
 
 #[derive(Serialize, FromRow)]
 pub struct Sale {
-    id: i64,
-    invoice_number: String,
-    date: NaiveDateTime,
-    status: String,
-    payment_method: String,
-    subtotal: Decimal,
-    discount_amount: Decimal,
-    tax_percentage: Decimal,
-    tax_amount: Decimal,
-    total: Decimal,
+    pub id: i64,
+    pub invoice_number: String,
+    pub date: NaiveDateTime,
+    pub status: String,
+    pub payment_method: String,
+    pub subtotal: Decimal,
+    pub discount_amount: Decimal,
+    pub tax_percentage: Decimal,
+    pub tax_amount: Decimal,
+    pub total: Decimal,
     /// Modal dan laba hanya untuk pengguna yang boleh melihat laporan.
-    total_cogs: Option<Decimal>,
-    gross_profit: Option<Decimal>,
-    amount_paid: Decimal,
-    change_amount: Decimal,
-    notes: Option<String>,
-    cashier: String,
-    customer: Option<String>,
-    customer_phone: Option<String>,
-    vehicle: Option<String>,
-    cancelled_at: Option<NaiveDateTime>,
-    cancelled_by: Option<String>,
-    cancel_reason: Option<String>,
+    pub total_cogs: Option<Decimal>,
+    pub gross_profit: Option<Decimal>,
+    pub amount_paid: Decimal,
+    pub change_amount: Decimal,
+    pub notes: Option<String>,
+    pub cashier: String,
+    pub customer: Option<String>,
+    pub customer_phone: Option<String>,
+    pub vehicle: Option<String>,
+    pub cancelled_at: Option<NaiveDateTime>,
+    pub cancelled_by: Option<String>,
+    pub cancel_reason: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]
-struct SaleItem {
-    id: i64,
-    item_type: String,
-    item_name: String,
-    unit: Option<String>,
-    quantity: i32,
-    unit_price: Decimal,
-    subtotal: Decimal,
-    cogs: Option<Decimal>,
-    returned: i64,
+pub struct SaleItem {
+    pub id: i64,
+    pub item_type: String,
+    pub item_name: String,
+    pub unit: Option<String>,
+    pub quantity: i32,
+    pub unit_price: Decimal,
+    pub subtotal: Decimal,
+    pub cogs: Option<Decimal>,
+    pub returned: i64,
 }
 
 #[derive(Serialize, FromRow)]
-struct SaleReturn {
-    id: i64,
-    date: NaiveDateTime,
-    user: String,
-    reason: String,
-    refund_method: String,
-    total: Decimal,
+pub struct SaleReturn {
+    pub id: i64,
+    pub date: NaiveDateTime,
+    pub user: String,
+    pub reason: String,
+    pub refund_method: String,
+    pub total: Decimal,
     #[sqlx(skip)]
-    items: Vec<SaleReturnItem>,
+    pub items: Vec<SaleReturnItem>,
 }
 
 #[derive(Serialize, FromRow)]
-struct SaleReturnItem {
+pub struct SaleReturnItem {
     #[serde(skip)]
-    sale_return_id: i64,
-    item_name: String,
-    quantity: i32,
+    pub sale_return_id: i64,
+    pub item_name: String,
+    pub quantity: i32,
     /// Barang rusak tidak kembali ke stok; jasa selalu kosong.
-    restocked: Option<bool>,
+    pub restocked: Option<bool>,
 }
 
 #[derive(Serialize)]
 pub struct SaleDetail {
     #[serde(flatten)]
-    sale: Sale,
-    items: Vec<SaleItem>,
-    returns: Vec<SaleReturn>,
-    can_cancel: bool,
-    can_return: bool,
+    pub sale: Sale,
+    pub items: Vec<SaleItem>,
+    pub returns: Vec<SaleReturn>,
+    pub can_cancel: bool,
+    pub can_return: bool,
 }
 
 pub async fn show(
@@ -100,6 +100,10 @@ pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<SaleDetail>, ApiError> {
+    Ok(Json(load(&state.db, &user, id).await?))
+}
+
+pub async fn load(db: &PgPool, user: &CurrentUser, id: i64) -> Result<SaleDetail, ApiError> {
     let sale: Sale = sqlx::query_as(
         "SELECT s.id, s.invoice_number, s.date, s.status, s.payment_method, s.subtotal, s.discount_amount,
                 s.tax_percentage, s.tax_amount, s.total,
@@ -114,7 +118,7 @@ pub async fn show(
     )
     .bind(id)
     .bind(user.can_view_reports)
-    .fetch_optional(&state.db)
+    .fetch_optional(db)
     .await?
     .ok_or(ApiError::NotFound)?;
     let items: Vec<SaleItem> = sqlx::query_as(
@@ -126,12 +130,12 @@ pub async fn show(
     )
     .bind(id)
     .bind(user.can_view_reports)
-    .fetch_all(&state.db)
+    .fetch_all(db)
     .await?;
-    let returns = load_returns(&state.db, id).await?;
+    let returns = load_returns(db, id).await?;
 
     let correctable = user.can_refund && sale.status == "completed";
-    Ok(Json(SaleDetail {
+    Ok(SaleDetail {
         can_cancel: correctable && returns.is_empty() && sale.date.date() == now_local().date(),
         can_return: correctable
             && items
@@ -140,7 +144,7 @@ pub async fn show(
         sale,
         items,
         returns,
-    }))
+    })
 }
 
 async fn load_returns(db: &PgPool, sale_id: i64) -> Result<Vec<SaleReturn>, ApiError> {

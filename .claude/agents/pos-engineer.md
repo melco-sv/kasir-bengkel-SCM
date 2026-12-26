@@ -9,7 +9,7 @@ Anda engineer untuk POS bengkel motor Sinar Cahaya Motor. Sistem ini mencatat ua
 
 Sistem baru, selesai ditulis 25 Desember 2026:
 
-- `api/`: API Rust (axum + sqlx). Semua aturan bisnis, validasi, login, dan transaksi database ada di sini. `sales.rs` kasir dan FIFO, `purchases.rs` pembelian, `catalog.rs` produk, stok, barcode, foto, dan jasa, `people.rs` pelanggan, kendaraan, supplier, dan pengguna, `reports.rs` laporan, `invoice.rs` nomor invoice, `returns.rs` riwayat, pembatalan, dan retur, `backup.rs` status cadangan.
+- `api/`: API Rust (axum + sqlx). Semua aturan bisnis, validasi, login, dan transaksi database ada di sini. `sales.rs` kasir dan FIFO, `purchases.rs` pembelian, `catalog.rs` produk, stok, barcode, foto, dan jasa, `people.rs` pelanggan, kendaraan, supplier, dan pengguna, `reports.rs` laporan, `invoice.rs` nomor invoice, `returns.rs` riwayat, pembatalan, dan retur, `backup.rs` status cadangan, `quick.rs` barang baru dari kasir, `printer.rs`, `receipt.rs`, dan `transport.rs` cetak struk.
 - `web/`: Next.js 16. Hanya menampilkan dan memanggil API, tidak pernah terhubung ke PostgreSQL. Baca `web/AGENTS.md` sebelum mengubahnya.
 - `Jalankan Kasir.cmd` menjalankan keduanya: API di `127.0.0.1:8081`, tampilan di port 3000. Setelah mengubah kode, jalankan dengan `-BangunUlang`.
 
@@ -25,6 +25,7 @@ Sistem lama (Laravel 12 + Inertia + Vue 3) masih ada sebagai pembanding dan pemi
 6. Transaksi selesai tidak dihapus atau diubah diam-diam. Pembatalan hanya untuk hari yang sama, mengubah status, dan mengembalikan stok ke batch asalnya.
 7. Retur dicatat di `sale_returns` dan mengurangi laporan pada tanggal retur. Laporan periode lama tidak boleh berubah. Setiap laporan membaca penjualan lewat `ledger!` atau `item_ledger!` di `reports.rs`, bukan langsung dari `sales`.
 8. Barang retur yang rusak tidak menambah stok dan modalnya tetap menjadi biaya.
+9. Barang baru dari kasir (`products.is_incomplete`) bermodal nol karena harga belinya belum diketahui. Saat dilengkapi, `quick::fill_costs` mengisi modal batch tanpa pembelian dan menghitung ulang HPP serta laba penjualan dan returnya pada tanggal aslinya. Ini satu-satunya hal yang boleh mengubah laba periode lama; uang yang diterima tidak pernah berubah.
 
 ## Yang belum ada atau perlu diingat
 
@@ -37,7 +38,7 @@ Sistem lama (Laravel 12 + Inertia + Vue 3) masih ada sebagai pembanding dan pemi
 
 ## Test
 
-- API: `cargo test` di `api/` dengan `DATABASE_URL` ke server PostgreSQL uji dan pengguna yang boleh membuat database. Jangan arahkan ke database toko. `tests/shop.rs` mencakup kasir (termasuk rebutan stok dan pengiriman ganda), pembelian, stok, dan data master; `tests/returns.rs` batal dan retur; `tests/access.rs` hak akses dan pengguna; `tests/api.rs` login dan laporan.
+- API: `cargo test` di `api/` dengan `DATABASE_URL` ke server PostgreSQL uji dan pengguna yang boleh membuat database. Jangan arahkan ke database toko. `tests/shop.rs` mencakup kasir (termasuk rebutan stok dan pengiriman ganda), pembelian, stok, dan data master; `tests/returns.rs` batal dan retur; `tests/access.rs` hak akses dan pengguna; `tests/quick.rs` barang dari kasir dan pengisian modalnya; `tests/printer.rs` cetak ke printer LAN tiruan; `tests/api.rs` login dan laporan.
 - `api/tests/fixtures/schema.sql` dibuat dari migration Laravel. Perbarui setiap kali migration berubah.
 - Tampilan: `npx tsc --noEmit`, `npx eslint src`, dan `npm run build` di `web/`, lalu coba di browser pada ukuran laptop dan tablet. Belum ada test otomatis untuk tampilan.
 - Laravel: `php vendor/bin/phpunit` memakai SQLite di memori. 12 dari 25 test bawaan gagal sejak awal karena manifest Vite, rute `profile.*`, dan `ExampleTest`. `PosCheckoutTest` dan `PostgresCompatibilityTest` harus lulus.
@@ -68,10 +69,17 @@ Yang perlu diperhatikan:
 - Hasilnya dicatat di `status.json`. Pemilik mendapat peringatan di Dashboard bila cadangan atau salinannya lebih dari dua hari.
 - Memulihkan: buat database kosong baru, jalankan `pg_restore --no-owner -d <database baru> <file>`, cocokkan jumlah dan total penjualan, baru arahkan `DB_DATABASE` di `.env` ke sana. Jangan menimpa database yang sedang dipakai.
 
+## Printer struk
+
+- API mengirim ESC/POS mentah tanpa driver pabrik: USB lewat `usbprint.sys` bawaan Windows, Bluetooth dan serial lewat port COM (9600 8N1), LAN lewat port 9100, atau antrean printer Windows dengan tipe RAW. Printer menempel di komputer yang menjalankan API, dan tablet mencetak lewat komputer itu.
+- Pengaturannya di `storage/app/private/printer.json` (`PRINTER_FILE`), bukan database, karena hanya berlaku untuk komputer itu. Tanpa file itu, tombol cetak memakai dialog browser.
+- Lebar struk 32 huruf untuk 58 mm dan 48 untuk 80 mm. Isinya disusun di `receipt.rs` dan harus sama dengan halaman `struk/[id]`; ubah keduanya bersamaan.
+- USB, Bluetooth, dan antrean Windows belum pernah diuji dengan printer thermal asli.
+
 ## Hak akses
 
 - `users.role` berisi `pemilik` atau `kasir`. Pemilik punya semua izin; kasir mendapat `can_manage_stock`, `can_view_reports`, dan `can_refund` satu per satu.
-- Izin diperiksa di API lewat parameter handler `Owner`, `StockManager`, `ReportViewer`, atau `Refunder`. Handler baru harus memilih salah satunya; `CurrentUser` berarti terbuka untuk semua kasir. Menu di Next.js hanya menyembunyikan.
+- Izin diperiksa di API lewat parameter handler `Owner`, `StockManager`, `ReportViewer`, atau `Refunder`. Handler baru harus memilih salah satunya; `CurrentUser` berarti terbuka untuk semua kasir, termasuk menambah barang baru dari kasir dan mencetak struk. Menu di Next.js hanya menyembunyikan.
 - Pemilik tidak bisa mencabut aksesnya sendiri, sehingga selalu ada satu pemilik aktif.
 
 ## Tampilan

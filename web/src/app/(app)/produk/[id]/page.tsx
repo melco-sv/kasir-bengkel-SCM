@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { DeleteButton } from "@/components/delete-button";
-import { PageHeader } from "@/components/ui";
+import { Alert, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
-import { number } from "@/lib/format";
+import { dateTime, number } from "@/lib/format";
 import type { Category, ProductDetail } from "@/lib/types";
 import { ImageForm } from "../image-form";
 import { ProductForm } from "../product-form";
@@ -23,6 +23,15 @@ export default async function ProductPage(props: PageProps<"/produk/[id]">) {
         <StockButton product={product} />
         <DeleteButton name={product.name} path={`/products/${product.id}`} goTo="/produk" />
       </PageHeader>
+      {product.is_incomplete && (
+        <div className="mb-5">
+          <Alert tone="warning">
+            Ditambahkan dari kasir{product.added_by && ` oleh ${product.added_by}`}
+            {product.created_at && ` pada ${dateTime(product.created_at)}`}. Isi harga beli dan kategorinya; laba penjualan
+            barang ini yang sudah terjadi ikut dihitung ulang. Cocokkan juga stoknya lewat Ubah stok.
+          </Alert>
+        </div>
+      )}
       <div className="grid items-start gap-5 lg:grid-cols-[2fr_1fr]">
         <ProductForm key={product.id} product={product} categories={categories} />
         <ImageForm id={product.id} name={product.name} image={product.image} />

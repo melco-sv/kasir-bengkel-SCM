@@ -17,6 +17,8 @@ pub enum ApiError {
     NotFound,
     Invalid(Cow<'static, str>),
     Conflict(Cow<'static, str>),
+    /// Printer struk mati, macet, atau tidak ditemukan.
+    Printer(Cow<'static, str>),
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
 
@@ -47,6 +49,7 @@ impl ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "Data tidak ditemukan.".into()),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
             Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
+            Self::Printer(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
             Self::Internal(error) => {
                 tracing::error!(%error, "kesalahan internal");
                 (

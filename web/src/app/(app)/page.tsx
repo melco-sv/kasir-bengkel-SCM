@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import { BackupWarning } from "@/components/backup-status";
 import { niceMax, SalesBars } from "@/components/chart";
 import { Gauge } from "@/components/gauge";
@@ -9,16 +10,17 @@ import { Rolling } from "@/components/rolling";
 import { PageHeader } from "@/components/ui";
 import { api, currentUser } from "@/lib/api";
 import { number, rupiah } from "@/lib/format";
-import type { BackupStatus, Dashboard } from "@/lib/types";
+import type { BackupStatus, Dashboard, Page, Product } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const user = await currentUser();
   if (!user.can_view_reports) redirect("/kasir");
-  const [data, backup] = await Promise.all([
+  const [data, backup, incomplete] = await Promise.all([
     api<Dashboard>("/dashboard"),
     user.role === "pemilik" ? api<BackupStatus>("/backup") : null,
+    user.can_manage_stock ? api<Page<Product>>("/products", { incomplete: "true" }) : null,
   ]);
   const revenue = Number(data.today.revenue);
   const best = Math.max(0, ...data.sales_chart.map((day) => Number(day.revenue)));
@@ -67,6 +69,21 @@ export default async function DashboardPage() {
               on={low > 0 && "lamp"}
               text={low > 0 ? `${count(low)} produk menipis` : "Stok cukup"}
             />
+            {incomplete && (
+              <Telltale
+                icon="layers"
+                on={incomplete.total > 0 && "lamp"}
+                text={
+                  incomplete.total > 0 ? (
+                    <Link href="/produk/lengkapi" className="hover:text-lamp hover:underline">
+                      {number(incomplete.total)} produk perlu dilengkapi
+                    </Link>
+                  ) : (
+                    "Data produk lengkap"
+                  )
+                }
+              />
+            )}
             {backup && (
               <Telltale
                 icon="shield"
@@ -148,7 +165,7 @@ function Reading({ label, value, icon, large }: { label: string; value: string; 
 }
 
 /** Lampu panel: menyala dengan warna artinya, padam bila tidak ada masalah. */
-function Telltale({ icon, on, text }: { icon: IconName; on: "lamp" | "oil" | "go" | false; text: string }) {
+function Telltale({ icon, on, text }: { icon: IconName; on: "lamp" | "oil" | "go" | false; text: ReactNode }) {
   const colors = { lamp: "text-lamp", oil: "text-oil", go: "text-go" };
   return (
     <li className="flex items-center gap-2 text-sm font-medium">

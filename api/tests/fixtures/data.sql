@@ -27,5 +27,5 @@ INSERT INTO product_batches (id, product_id, initial_quantity, remaining_quantit
     (1, 1, 5, 1, 60000, '2026-02-01'), (2, 1, 5, 1, 50000, '2026-01-01'), (3, 2, 9, 9, 10000, '2026-01-01');
 INSERT INTO customers (id, name, phone) VALUES (1, 'Budi Santoso', '0812'), (2, 'Ani', NULL);
 INSERT INTO vehicles (id, customer_id, plate_number, brand, model) VALUES (1, 1, 'D 1 A', 'Honda', 'Beat');
-SELECT setval(pg_get_serial_sequence(t, 'id'), 100) FROM unnest(ARRAY['users', 'products', 'services', 'suppliers',
+SELECT setval(pg_get_serial_sequence(t, 'id'), 100) FROM unnest(ARRAY['users', 'categories', 'products', 'services', 'suppliers',
     'sales', 'sale_items', 'purchases', 'product_batches', 'customers', 'vehicles']) AS t;

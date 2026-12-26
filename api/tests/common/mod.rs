@@ -27,12 +27,16 @@ pub struct Client {
 
 impl Client {
     pub fn new(db: PgPool) -> Self {
+        // Setiap klien punya file sendiri karena semua test berjalan bersamaan.
+        let printer_file =
+            std::env::temp_dir().join(format!("scm-api-test/printer-{}.json", Uuid::new_v4()));
         Self {
             app: router(AppState::new(
                 db,
                 ORIGIN.into(),
                 std::env::temp_dir().join("scm-api-test"),
                 std::env::temp_dir().join("scm-api-test/cadangan"),
+                printer_file,
             )),
             cookie: None,
         }

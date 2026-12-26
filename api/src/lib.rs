@@ -5,10 +5,14 @@ mod common;
 mod error;
 mod invoice;
 mod people;
+mod printer;
 mod purchases;
+mod quick;
+mod receipt;
 mod reports;
 mod returns;
 mod sales;
+mod transport;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -30,16 +34,26 @@ pub struct AppState {
     web_origin: Arc<str>,
     upload_dir: Arc<PathBuf>,
     backup_dir: Arc<PathBuf>,
+    printer_file: Arc<PathBuf>,
+    printing: Arc<tokio::sync::Mutex<()>>,
     login_limiter: Arc<auth::LoginLimiter>,
 }
 
 impl AppState {
-    pub fn new(db: PgPool, web_origin: String, upload_dir: PathBuf, backup_dir: PathBuf) -> Self {
+    pub fn new(
+        db: PgPool,
+        web_origin: String,
+        upload_dir: PathBuf,
+        backup_dir: PathBuf,
+        printer_file: PathBuf,
+    ) -> Self {
         Self {
             db,
             web_origin: web_origin.into(),
             upload_dir: upload_dir.into(),
             backup_dir: backup_dir.into(),
+            printer_file: printer_file.into(),
+            printing: Arc::default(),
             login_limiter: Arc::default(),
         }
     }
@@ -65,6 +79,7 @@ pub fn router(state: AppState) -> Router {
             "/api/products",
             get(catalog::list_products).post(catalog::create_product),
         )
+        .route("/api/products/quick", post(quick::create))
         .route(
             "/api/products/{id}",
             get(catalog::show_product)
@@ -118,8 +133,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/purchases/{id}", get(purchases::show))
         .route("/api/sales", get(returns::list).post(sales::checkout))
         .route("/api/sales/{id}", get(sales::show))
+        .route("/api/sales/{id}/print", post(printer::print_sale))
         .route("/api/sales/{id}/cancel", post(returns::cancel))
         .route("/api/sales/{id}/returns", post(returns::create))
+        .route(
+            "/api/printer",
+            get(printer::show)
+                .put(printer::save)
+                .delete(printer::remove),
+        )
+        .route("/api/printer/devices", get(printer::devices))
+        .route("/api/printer/test", post(printer::test))
         .route("/api/dashboard", get(reports::dashboard))
         .route("/api/reports/sales", get(reports::sales))
         .route("/api/reports/profit-loss", get(reports::profit_loss))

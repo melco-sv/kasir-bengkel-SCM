@@ -184,6 +184,8 @@ CREATE TABLE public.products (
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
     deleted_at timestamp(0) without time zone,
+    is_incomplete boolean DEFAULT false NOT NULL,
+    added_by bigint,
     CONSTRAINT products_stock_check CHECK ((stock >= 0))
 );
 
@@ -707,6 +709,9 @@ ALTER TABLE ONLY public.product_batches
 
 ALTER TABLE ONLY public.product_batches
     ADD CONSTRAINT product_batches_purchase_item_id_foreign FOREIGN KEY (purchase_item_id) REFERENCES public.purchase_items(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_added_by_foreign FOREIGN KEY (added_by) REFERENCES public.users(id);
 
 ALTER TABLE ONLY public.products
     ADD CONSTRAINT products_category_id_foreign FOREIGN KEY (category_id) REFERENCES public.categories(id) ON DELETE RESTRICT;

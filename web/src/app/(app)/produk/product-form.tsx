@@ -7,15 +7,18 @@ import { amount, MoneyInput } from "@/components/money-input";
 import { Alert, Labeled } from "@/components/ui";
 import { errorMessage, send } from "@/lib/send";
 import type { Category, ProductDetail } from "@/lib/types";
+import { hasUnknownCost } from "./cost";
 
 export function ProductForm({ categories, product }: { categories: Category[]; product?: ProductDetail }) {
   const router = useRouter();
-  const [purchasePrice, setPurchasePrice] = useState(product?.purchase_price ?? "");
+  const [purchasePrice, setPurchasePrice] = useState(product && !hasUnknownCost(product) ? product.purchase_price : "");
   const [sellingPrice, setSellingPrice] = useState(product?.selling_price ?? "");
   const [barcodes, setBarcodes] = useState(product?.barcodes ?? []);
   const [barcode, setBarcode] = useState("");
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string }>();
   const [pending, setPending] = useState(false);
+  // Kategori sementara dari kasir tidak ada di pilihan, jadi harus dipilih yang sebenarnya.
+  const hasCategory = categories.some((category) => category.id === product?.category_id);
   const belowCost = sellingPrice !== "" && Number(sellingPrice) < Number(purchasePrice);
 
   function addBarcode() {
@@ -43,6 +46,11 @@ export function ProductForm({ categories, product }: { categories: Category[]; p
     try {
       if (product) {
         await send("PUT", `/products/${product.id}`, body);
+        if (product.is_incomplete) {
+          router.push("/produk/lengkapi");
+          router.refresh();
+          return;
+        }
         setBarcodes([...new Set(body.barcodes)]);
         setBarcode("");
         setMessage({ tone: "success", text: "Perubahan tersimpan." });
@@ -84,7 +92,7 @@ export function ProductForm({ categories, product }: { categories: Category[]; p
         />
       </Labeled>
       <Labeled label="Kategori">
-        <select className="field" name="category_id" required defaultValue={product?.category_id ?? ""}>
+        <select className="field" name="category_id" required defaultValue={hasCategory ? product?.category_id : ""}>
           <option value="" disabled>
             Pilih kategori
           </option>
@@ -164,7 +172,7 @@ export function ProductForm({ categories, product }: { categories: Category[]; p
       <div className="space-y-3 sm:col-span-2">
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
         <button className="btn btn-primary w-full sm:w-auto" disabled={pending}>
-          {pending ? "Menyimpan…" : product ? "Simpan perubahan" : "Simpan produk"}
+          {pending ? "Menyimpan…" : product?.is_incomplete ? "Simpan dan tandai lengkap" : product ? "Simpan perubahan" : "Simpan produk"}
         </button>
       </div>
     </form>

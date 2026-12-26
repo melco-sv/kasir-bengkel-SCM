@@ -7,7 +7,7 @@ import { openFresh, send } from "@/lib/send";
 import type { User } from "@/lib/types";
 import { Icon, WheelSpinner, type IconName } from "./icons";
 
-type Item = { href: string; label: string; icon: IconName; needs?: "can_manage_stock" | "can_view_reports" };
+type Item = { href: string; label: string; icon: IconName; needs?: "can_manage_stock" | "can_view_reports" | "owner" };
 
 const groups: { title?: string; items: Item[] }[] = [
   { items: [{ href: "/", label: "Dashboard", icon: "home", needs: "can_view_reports" }] },
@@ -42,14 +42,21 @@ const groups: { title?: string; items: Item[] }[] = [
       { href: "/laporan/stok", label: "Stok", icon: "layers", needs: "can_manage_stock" },
     ],
   },
-  { title: "Sistem", items: [{ href: "/pengaturan", label: "Pengguna & password", icon: "gear" }] },
+  {
+    title: "Sistem",
+    items: [
+      { href: "/printer", label: "Printer struk", icon: "printer", needs: "owner" },
+      { href: "/pengaturan", label: "Pengguna & password", icon: "gear" },
+    ],
+  },
 ];
 
 export function Shell({ user, children }: { user: User; children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const may = (needs: NonNullable<Item["needs"]>) => (needs === "owner" ? user.role === "pemilik" : user[needs]);
   const allowed = groups
-    .map((group) => ({ ...group, items: group.items.filter((item) => !item.needs || user[item.needs]) }))
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.needs || may(item.needs)) }))
     .filter((group) => group.items.length > 0);
 
   const nav = useRef<HTMLElement>(null);

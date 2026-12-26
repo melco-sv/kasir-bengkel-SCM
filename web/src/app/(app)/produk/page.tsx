@@ -4,6 +4,7 @@ import { Badge, FilterBar, Labeled, PageHeader, Pagination, Table } from "@/comp
 import { api, one } from "@/lib/api";
 import { number, rupiah } from "@/lib/format";
 import type { Category, Page, Product } from "@/lib/types";
+import { hasUnknownCost } from "./cost";
 import { StockButton } from "./stock-button";
 
 export const metadata: Metadata = { title: "Produk" };
@@ -15,14 +16,21 @@ export default async function ProductsPage(props: PageProps<"/produk">) {
     category_id: one(query.category_id),
     low_stock: one(query.low_stock),
   };
-  const [products, categories] = await Promise.all([
+  const [products, categories, incomplete] = await Promise.all([
     api<Page<Product>>("/products", { ...filter, page: one(query.page) }),
     api<Category[]>("/categories"),
+    api<Page<Product>>("/products", { incomplete: "true" }),
   ]);
 
   return (
     <>
       <PageHeader title="Produk">
+        <Link href="/produk/lengkapi" className="btn btn-secondary">
+          Lengkapi data
+          {incomplete.total > 0 && (
+            <span className="rounded bg-lamp px-1.5 text-sm font-bold text-lamp-ink tabular-nums">{number(incomplete.total)}</span>
+          )}
+        </Link>
         <Link href="/produk/baru" className="btn btn-primary">
           Tambah produk
         </Link>
@@ -66,9 +74,14 @@ export default async function ProductsPage(props: PageProps<"/produk">) {
           { title: "Kategori", cell: (product) => product.category },
           {
             title: "Status",
-            cell: (product) => (product.is_active ? <Badge tone="green">Aktif</Badge> : <Badge>Nonaktif</Badge>),
+            cell: (product) => (
+              <>
+                {product.is_active ? <Badge tone="green">Aktif</Badge> : <Badge>Nonaktif</Badge>}{" "}
+                {product.is_incomplete && <Badge tone="red">Belum lengkap</Badge>}
+              </>
+            ),
           },
-          { title: "Harga beli", align: "right", cell: (product) => rupiah(product.purchase_price) },
+          { title: "Harga beli", align: "right", cell: (product) => (hasUnknownCost(product) ? "Belum diisi" : rupiah(product.purchase_price)) },
           { title: "Harga jual", align: "right", cell: (product) => rupiah(product.selling_price) },
           {
             title: "Stok",

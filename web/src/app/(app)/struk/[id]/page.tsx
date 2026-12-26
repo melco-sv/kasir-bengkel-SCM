@@ -4,7 +4,7 @@ import { Alert } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dateTime, number, paymentLabels, rupiah } from "@/lib/format";
 import { fromCents, toCents } from "@/lib/money";
-import type { SaleDetail } from "@/lib/types";
+import type { PrinterConfig, SaleDetail } from "@/lib/types";
 import { CancelButton } from "./cancel-button";
 import { PrintButton } from "./print-button";
 import { ReturnButton } from "./return-button";
@@ -13,7 +13,10 @@ export const metadata: Metadata = { title: "Struk" };
 
 export default async function ReceiptPage(props: PageProps<"/struk/[id]">) {
   const [{ id }, query] = await Promise.all([props.params, props.searchParams]);
-  const sale = await api<SaleDetail>(`/sales/${encodeURIComponent(id)}`);
+  const [sale, printer] = await Promise.all([
+    api<SaleDetail>(`/sales/${encodeURIComponent(id)}`),
+    api<PrinterConfig | null>("/printer"),
+  ]);
   const hasTax = Number(sale.tax_amount) > 0;
   const cancelled = sale.status === "cancelled";
   const refunded = sale.returns.reduce((sum, item) => sum + toCents(item.total), 0);
@@ -40,7 +43,7 @@ export default async function ReceiptPage(props: PageProps<"/struk/[id]">) {
           <Link href="/kasir" className="btn btn-secondary">
             Transaksi baru
           </Link>
-          <PrintButton />
+          <PrintButton saleId={sale.id} direct={printer !== null} auto={Boolean(query.baru && printer?.auto_print)} />
           {sale.can_return && <ReturnButton sale={sale} />}
           {sale.can_cancel && <CancelButton sale={sale} />}
         </div>

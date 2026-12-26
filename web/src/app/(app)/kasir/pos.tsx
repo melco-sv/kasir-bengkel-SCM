@@ -11,8 +11,9 @@ import { addCart, openCart, removeCart, updateCart, useCarts, type CartItem } fr
 import { number, rupiah } from "@/lib/format";
 import { fromCents, toCents, totals } from "@/lib/money";
 import { findByCode, matches } from "@/lib/scan";
-import type { Catalog } from "@/lib/types";
+import type { Catalog, CatalogProduct } from "@/lib/types";
 import { CustomerDialog } from "./customer-dialog";
+import { guess, NewProductDialog, type NewProduct } from "./new-product-dialog";
 import { PaymentDialog } from "./payment-dialog";
 import { PriceDialog } from "./price-dialog";
 
@@ -34,8 +35,12 @@ export function Pos({ catalog }: { catalog: Catalog }) {
   const [text, setText] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [notice, setNotice] = useState<string>();
+  /** Teks yang dicari atau di-scan tetapi tidak ada di data produk. */
+  const [unknown, setUnknown] = useState<string>();
+  /** Barang yang baru ditambahkan, dipakai sampai katalog dari server ikut diperbarui. */
+  const [added, setAdded] = useState<CatalogProduct[]>([]);
   const [showCart, setShowCart] = useState(false);
-  const [dialog, setDialog] = useState<"customer" | "payment" | { price: Line }>();
+  const [dialog, setDialog] = useState<"customer" | "payment" | { price: Line } | { create: NewProduct }>();
 
   useEffect(() => {
     // Di laptop, scan langsung masuk ke pencarian walaupun kursor sedang di luar isian.
@@ -61,11 +66,15 @@ export function Pos({ catalog }: { catalog: Catalog }) {
     };
   }, [router]);
 
+  const allProducts = [
+    ...catalog.products,
+    ...added.filter((product) => !catalog.products.some((known) => known.id === product.id)),
+  ];
   const lines: Line[] = [];
   const missing: CartItem[] = [];
   for (const item of cart.items) {
     if (item.type === "product") {
-      const product = catalog.products.find((candidate) => candidate.id === item.id);
+      const product = allProducts.find((candidate) => candidate.id === item.id);
       if (product) {
         const { name, unit, selling_price: normalPrice, purchase_price: cost, stock } = product;
         lines.push({ ...item, name, unit, normalPrice, price: item.customPrice ?? normalPrice, cost, stock });
@@ -90,7 +99,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
   const taxTooHigh = Number(cart.tax) > 100;
   const count = cart.items.reduce((total, item) => total + item.quantity, 0);
 
-  const products = catalog.products.filter(
+  const products = allProducts.filter(
     (product) => (typeof tab !== "number" || product.category_id === tab) && matches(product, text),
   );
   const services = catalog.services.filter((service) => service.name.toLowerCase().includes(text.trim().toLowerCase()));
@@ -104,6 +113,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
       return;
     }
     setNotice(undefined);
+    setUnknown(undefined);
     updateCart(({ items }) => ({
       items: items.some((item) => item.type === type && item.id === id)
         ? items.map((item) => (item.type === type && item.id === id ? { ...item, quantity: item.quantity + 1 } : item))
@@ -125,12 +135,13 @@ export function Pos({ catalog }: { catalog: Catalog }) {
   function scan() {
     const code = text.trim();
     if (!code) return;
-    const product = findByCode(catalog.products, code) ?? (products.length === 1 ? products[0] : undefined);
+    const product = findByCode(allProducts, code) ?? (products.length === 1 ? products[0] : undefined);
     if (product) {
       add("product", product.id, product.name, product.stock, search.current);
       setText("");
     } else if (products.length === 0 && services.length === 0) {
-      setNotice(`Tidak ada produk dengan kode "${code}".`);
+      setNotice(undefined);
+      setUnknown(code);
       setText("");
     }
   }
@@ -146,19 +157,25 @@ export function Pos({ catalog }: { catalog: Catalog }) {
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_21rem] lg:grid-cols-[minmax(0,1fr)_24rem]">
       <section className={showCart ? "hidden md:block" : ""}>
         <h1 className="sr-only">Kasir</h1>
-        <input
-          ref={search}
-          className="field mb-3 min-h-12 text-lg"
-          type="search"
-          value={text}
-          autoComplete="off"
-          aria-label="Cari produk atau scan barcode"
-          placeholder="Scan barcode, atau cari nama atau kode"
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") scan();
-          }}
-        />
+        <div className="mb-3 flex gap-2">
+          <input
+            ref={search}
+            className="field min-h-12 text-lg"
+            type="search"
+            value={text}
+            autoComplete="off"
+            aria-label="Cari produk atau scan barcode"
+            placeholder="Scan barcode, atau cari nama atau kode"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") scan();
+            }}
+          />
+          <button type="button" className="btn btn-secondary shrink-0" onClick={() => setDialog({ create: guess(text) })}>
+            <Icon name="plus" />
+            Barang baru
+          </button>
+        </div>
         <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Kategori">
           {[
             { value: "all" as Tab, label: "Semua" },
@@ -176,6 +193,14 @@ export function Pos({ catalog }: { catalog: Catalog }) {
             </button>
           ))}
         </div>
+        {unknown && (
+          <div className="notice-in mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-lamp/40 bg-lamp/12 px-3 py-2" role="status">
+            <p className="min-w-0 flex-1 text-sm font-medium break-words text-lamp">“{unknown}” belum ada di data produk.</p>
+            <button type="button" className="btn btn-primary" onClick={() => setDialog({ create: guess(unknown) })}>
+              Tambahkan barang ini
+            </button>
+          </div>
+        )}
         {notice && (
           <div className="mb-3">
             <Alert tone="warning">{notice}</Alert>
@@ -209,7 +234,14 @@ export function Pos({ catalog }: { catalog: Catalog }) {
             ))}
         </ul>
         {(tab === "services" || products.length === 0) && (typeof tab === "number" || services.length === 0) && (
-          <p className="card p-8 text-center text-muted">Tidak ada yang cocok.</p>
+          <div className="card grid justify-items-center gap-4 p-8 text-center text-muted">
+            <p>Tidak ada yang cocok.</p>
+            {text.trim() && tab !== "services" && (
+              <button type="button" className="btn btn-primary" onClick={() => setDialog({ create: guess(text) })}>
+                Tambahkan “{text.trim()}”
+              </button>
+            )}
+          </div>
         )}
         <div className="sticky bottom-3 mt-4 md:hidden">
           <button type="button" className="btn btn-primary w-full shadow-lg" onClick={() => setShowCart(true)}>
@@ -400,7 +432,22 @@ export function Pos({ catalog }: { catalog: Catalog }) {
           }}
         />
       )}
-      {typeof dialog === "object" && (
+      {typeof dialog === "object" && "create" in dialog && (
+        <NewProductDialog
+          initial={dialog.create}
+          categories={catalog.categories}
+          categoryId={typeof tab === "number" ? tab : undefined}
+          onClose={() => setDialog(undefined)}
+          onAdded={(product) => {
+            setAdded((previous) => [...previous, product]);
+            add("product", product.id, product.name, product.stock, search.current);
+            setText("");
+            setDialog(undefined);
+            router.refresh();
+          }}
+        />
+      )}
+      {typeof dialog === "object" && "price" in dialog && (
         <PriceDialog
           line={dialog.price}
           onClose={() => setDialog(undefined)}
