@@ -291,7 +291,7 @@ function LinkDialog({
           barcodes,
         };
         const { data } = await send<{ id: number }>("POST", "/products", { ...base, minimum_stock: 5, is_active: true });
-        onLinked({ id: data.id, ...base }, selected);
+        onLinked({ id: data.id, ...base, image: null }, selected);
       } else {
         const product = products.find((item) => item.id === Number(form.get("product_id")));
         if (!product) return;

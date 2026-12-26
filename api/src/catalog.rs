@@ -49,6 +49,7 @@ pub struct CatalogProduct {
     purchase_price: Option<Decimal>,
     selling_price: Decimal,
     stock: i32,
+    image: Option<String>,
     barcodes: Vec<String>,
 }
 
@@ -99,7 +100,7 @@ pub async fn catalog_products(
     Ok(sqlx::query_as(
         "SELECT p.id, p.category_id, p.code, p.name, p.unit,
                 CASE WHEN $1 AND NOT (p.is_incomplete AND p.purchase_price = 0) THEN p.purchase_price END AS purchase_price,
-                p.selling_price, p.stock,
+                p.selling_price, p.stock, p.image,
                 array(SELECT b.barcode::text FROM product_barcodes b WHERE b.product_id = p.id ORDER BY b.id) AS barcodes
          FROM products p WHERE p.is_active AND p.deleted_at IS NULL AND ($2::bigint IS NULL OR p.id = $2)
          ORDER BY p.name, p.id",

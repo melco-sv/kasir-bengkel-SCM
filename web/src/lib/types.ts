@@ -43,6 +43,7 @@ export type CatalogProduct = {
   purchase_price: Money | null;
   selling_price: Money;
   stock: number;
+  image: string | null;
   barcodes: string[];
 };
 
@@ -61,7 +62,6 @@ export type Product = Omit<CatalogProduct, "barcodes" | "purchase_price"> & {
   category: string;
   minimum_stock: number;
   is_active: boolean;
-  image: string | null;
   /** Ditambahkan dari kasir dan belum dilengkapi. */
   is_incomplete: boolean;
   added_by: string | null;

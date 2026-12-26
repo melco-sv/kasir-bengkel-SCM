@@ -92,9 +92,15 @@ async fn cashier_without_permissions_can_only_sell(db: PgPool) {
 
 #[sqlx::test(migrations = false, fixtures("schema", "data"))]
 async fn cost_and_profit_are_hidden_from_cashier(db: PgPool) {
+    sqlx::query("UPDATE products SET image = 'products/a.jpg' WHERE id = 1")
+        .execute(&db)
+        .await
+        .unwrap();
     let cashier = Client::logged_in_as(db.clone(), CASHIER).await;
     let catalog = cashier.get("/api/catalog").await.body;
     assert!(catalog["products"][0]["purchase_price"].is_null());
+    assert_eq!(catalog["products"][0]["image"], "products/a.jpg");
+    assert!(catalog["products"][1]["image"].is_null());
     assert_eq!(catalog["products"][0]["selling_price"], "100000.00");
     let sale = cashier.get("/api/sales/1").await.body;
     for value in [

@@ -1,15 +1,17 @@
 "use client";
 
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flyToTotal } from "@/components/fly";
-import { Icon, WheelSpinner } from "@/components/icons";
+import { Icon, WheelSpinner, type IconName } from "@/components/icons";
 import { amount, MoneyInput } from "@/components/money-input";
 import { Rolling } from "@/components/rolling";
 import { Alert, Labeled } from "@/components/ui";
 import { addCart, openCart, removeCart, updateCart, useCarts, type CartItem } from "@/lib/carts";
 import { number, rupiah } from "@/lib/format";
 import { fromCents, toCents, totals } from "@/lib/money";
+import { usePhotoMode } from "@/lib/photo-mode";
 import { findByCode, matches } from "@/lib/scan";
 import type { Catalog, CatalogProduct } from "@/lib/types";
 import { CustomerDialog } from "./customer-dialog";
@@ -39,13 +41,15 @@ export function Pos({ catalog }: { catalog: Catalog }) {
   const [unknown, setUnknown] = useState<string>();
   /** Barang yang baru ditambahkan, dipakai sampai katalog dari server ikut diperbarui. */
   const [added, setAdded] = useState<CatalogProduct[]>([]);
+  const [photos, setPhotos] = usePhotoMode();
   const [showCart, setShowCart] = useState(false);
   const [dialog, setDialog] = useState<"customer" | "payment" | { price: Line } | { create: NewProduct }>();
 
   useEffect(() => {
     // Di laptop, scan langsung masuk ke pencarian walaupun kursor sedang di luar isian.
     function onKeyDown(event: KeyboardEvent) {
-      const typing = document.activeElement !== document.body || document.querySelector("dialog[open]");
+      // Tombol yang baru ditekan masih terfokus; tanpa ini Enter dari scanner menekannya lagi.
+      const typing = document.activeElement?.matches("input, textarea, select") || document.querySelector("dialog[open]");
       const isText = event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
       if (event.key === "F1") {
         event.preventDefault();
@@ -176,22 +180,36 @@ export function Pos({ catalog }: { catalog: Catalog }) {
             Barang baru
           </button>
         </div>
-        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Kategori">
-          {[
-            { value: "all" as Tab, label: "Semua" },
-            { value: "services" as Tab, label: "Jasa" },
-            ...catalog.categories.map((category) => ({ value: category.id as Tab, label: category.name })),
-          ].map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              aria-pressed={tab === item.value}
-              className={`btn shrink-0 ${tab === item.value ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setTab(item.value)}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="mb-3 flex items-start gap-3">
+          <div className="flex flex-1 flex-wrap gap-2" role="group" aria-label="Kategori">
+            {[
+              { value: "all" as Tab, label: "Semua" },
+              { value: "services" as Tab, label: "Jasa" },
+              ...catalog.categories.map((category) => ({ value: category.id as Tab, label: category.name })),
+            ].map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={tab === item.value}
+                className={`btn shrink-0 ${tab === item.value ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => setTab(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={photos}
+            className="group btn shrink-0 px-2 text-soft hover:text-ink"
+            onClick={() => setPhotos(!photos)}
+          >
+            Foto
+            <span className="flex h-6 w-11 items-center rounded-full border border-edge bg-ground px-0.5 transition-colors group-aria-checked:border-lamp group-aria-checked:bg-lamp">
+              <span className="size-4.5 rounded-full bg-soft transition-transform group-aria-checked:translate-x-5 group-aria-checked:bg-lamp-ink" />
+            </span>
+          </button>
         </div>
         {unknown && (
           <div className="notice-in mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-lamp/40 bg-lamp/12 px-3 py-2" role="status">
@@ -216,6 +234,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                   note={product.stock === 0 ? "Stok habis" : `Stok ${number(product.stock)} ${product.unit}`}
                   disabled={product.stock === 0}
                   quantity={inCart("product", product.id)}
+                  photo={photos && <Photo key={product.image} image={product.image} icon="box" />}
                   onClick={(source) => add("product", product.id, product.name, product.stock, source)}
                 />
               </li>
@@ -228,6 +247,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                   price={service.price}
                   note="Jasa"
                   quantity={inCart("service", service.id)}
+                  photo={photos && <Photo image={null} icon="wrench" />}
                   onClick={(source) => add("service", service.id, service.name, null, source)}
                 />
               </li>
@@ -467,6 +487,7 @@ function Tile({
   note,
   disabled,
   quantity,
+  photo,
   onClick,
 }: {
   name: string;
@@ -475,6 +496,7 @@ function Tile({
   disabled?: boolean;
   /** Jumlah yang sudah ada di keranjang. */
   quantity: number;
+  photo: ReactNode;
   onClick: (source: Element) => void;
 }) {
   return (
@@ -482,10 +504,11 @@ function Tile({
       type="button"
       disabled={disabled}
       onClick={(event) => onClick(event.currentTarget)}
-      className={`tile card flex h-full min-h-30 w-full flex-col items-start p-3 text-left disabled:cursor-not-allowed disabled:bg-ground disabled:text-muted ${
+      className={`tile card flex h-full min-h-30 w-full flex-col items-start p-3 text-left disabled:cursor-not-allowed disabled:bg-ground disabled:text-muted disabled:[&_img]:opacity-40 ${
         quantity > 0 ? "border-lamp/60" : ""
       }`}
     >
+      {photo}
       <span className="flex w-full flex-1 items-start justify-between gap-2">
         <span className="min-w-0 font-medium">{name}</span>
         {quantity > 0 && (
@@ -498,6 +521,28 @@ function Tile({
       <span className="mt-2 text-lg font-semibold tabular-nums">{rupiah(price)}</span>
       <span className="text-sm text-muted">{note}</span>
     </button>
+  );
+}
+
+/** Foto produk, atau gambar pengganti bila fotonya belum ada atau tidak bisa dibuka. */
+function Photo({ image, icon }: { image: string | null; icon: IconName }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <span className="relative mb-2 grid aspect-4/3 w-full place-items-center overflow-hidden rounded-lg bg-raised text-edge">
+      {image && !broken ? (
+        // Namanya sudah tertulis di bawah foto, jadi tidak dibacakan dua kali.
+        <Image
+          unoptimized
+          src={`/api/images/${image}`}
+          alt=""
+          fill
+          className="object-contain"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <Icon name={icon} className="size-10" />
+      )}
+    </span>
   );
 }
 
