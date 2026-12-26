@@ -69,6 +69,13 @@ Yang perlu diperhatikan:
 - Hasilnya dicatat di `status.json`. Pemilik mendapat peringatan di Dashboard bila cadangan atau salinannya lebih dari dua hari.
 - Memulihkan: buat database kosong baru, jalankan `pg_restore --no-owner -d <database baru> <file>`, cocokkan jumlah dan total penjualan, baru arahkan `DB_DATABASE` di `.env` ke sana. Jangan menimpa database yang sedang dipakai.
 
+## Docker
+
+- `docker/compose.yaml` berisi `db`, `migrasi` (Laravel, sekali jalan), `api`, `web`, `cadangan`, dan `pulihkan`. Petunjuknya di `docker/README.md`. `KASIR_UTAMA=docker` di `docker/.env` menentukan versi mana yang dipakai berjualan dan dicadangkan; periksa itu dulu sebelum membaca atau mengubah data toko, karena database PostgreSQL di Windows bisa jadi sudah lama. Kasir di Windows harus tetap berfungsi tanpa Docker.
+- `docker/cadangan.sh` meniru `cadangkan-data.ps1`: nama file, `status.json`, dan aturan hapus. Ubah keduanya bersamaan.
+- Bawaan API tetap `127.0.0.1`; hanya image Docker yang memakai `API_HOST=0.0.0.0`, dan port API serta database tidak pernah dibuka ke luar. `NEXT_STANDALONE` hanya untuk image web karena `next start` tidak mendukungnya.
+- Kontainer hanya bisa mencetak ke printer LAN.
+
 ## Printer struk
 
 - API mengirim ESC/POS mentah tanpa driver pabrik: USB lewat `usbprint.sys` bawaan Windows, Bluetooth dan serial lewat port COM (9600 8N1), LAN lewat port 9100, atau antrean printer Windows dengan tipe RAW. Printer menempel di komputer yang menjalankan API, dan tablet mencetak lewat komputer itu.

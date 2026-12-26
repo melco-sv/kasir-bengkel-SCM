@@ -1,12 +1,14 @@
 # Mencadangkan database toko ke storage\app\private\cadangan, lalu menyalinnya ke setiap drive yang
 # punya folder "Cadangan Kasir" di tingkat paling atas, termasuk flashdisk.
+# Kalau kasir utama di Docker, yang dicadangkan database Docker; -VersiWindows memaksa yang lama.
 # -PasangJadwal membuat Windows menjalankannya setiap hari. Database hanya dibaca.
 param(
     [switch]$PasangJadwal,
     [string]$Jam = '17:00',
     [string]$BerkasEnv = (Join-Path $PSScriptRoot '.env'),
     [string]$Folder = (Join-Path $PSScriptRoot 'storage\app\private\cadangan'),
-    [string[]]$FolderSalinan
+    [string[]]$FolderSalinan,
+    [switch]$VersiWindows
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,6 +27,15 @@ if ($PasangJadwal) {
     Register-ScheduledTask @task -Force | Out-Null
     Write-Host "Jadwal terpasang: setiap hari pukul $Jam." -ForegroundColor Green
     return
+}
+
+# Tanpa ini, data lama yang tidak dipakai lagi akan tercatat sebagai cadangan terbaru.
+$dockerSettings = Join-Path $PSScriptRoot 'docker\.env'
+if (-not $VersiWindows -and (Test-Path $dockerSettings) -and (Select-String -Path $dockerSettings -Pattern '^KASIR_UTAMA=docker\s*$' -Quiet)) {
+    $env:Path = "$env:ProgramFiles\Docker\Docker\resources\bin;$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
+    docker compose --project-directory (Join-Path $PSScriptRoot 'docker') exec -T cadangan bash /skrip/cadangan.sh sekali
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Cadangan gagal. Pastikan kasir di Docker menyala.' -ForegroundColor Red; exit 1 }
+    exit 0
 }
 
 function Read-Setting($name) {

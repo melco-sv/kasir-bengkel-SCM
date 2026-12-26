@@ -1,0 +1,136 @@
+# Kasir Sinar Cahaya Motor dalam kontainer. Cara pakainya ada di docker/README.md.
+name: kasir
+
+x-database: &database
+  DB_CONNECTION: pgsql
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_DATABASE: kasir
+  DB_USERNAME: kasir
+  DB_PASSWORD: ${KASIR_DB_PASSWORD:?isi dulu di docker/.env}
+
+x-postgres-client: &postgres-client
+  PGHOST: db
+  PGDATABASE: kasir
+  PGUSER: kasir
+  PGPASSWORD: ${KASIR_DB_PASSWORD}
+  # UTC+7. Ditulis begini supaya tidak bergantung pada data zona waktu di image.
+  TZ: WIB-7
+
+services:
+  # Sengaja tanpa `ports`: database hanya bisa dicapai dari kontainer lain.
+  db:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kasir
+      POSTGRES_USER: kasir
+      POSTGRES_PASSWORD: ${KASIR_DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # Lewat TCP, karena server sementara saat pemasangan pertama hanya membuka soket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kasir", "-d", "kasir"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # Menjalankan migration Laravel lalu selesai. API baru menyala kalau ini berhasil.
+  migrasi:
+    build:
+      context: ..
+      dockerfile: docker/migrasi.Dockerfile
+    environment: *database
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ../api
+    restart: unless-stopped
+    environment:
+      <<: *database
+      WEB_ORIGIN: ${KASIR_ALAMAT:-http://localhost:3000}
+    volumes:
+      - data:/data
+      - ${FOLDER_CADANGAN:-../storage/app/private/cadangan-docker}:/cadangan:ro
+    depends_on:
+      migrasi:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8081
+          printf 'GET /api/health HTTP/1.0\r\n\r\n' >&3
+          grep -q '"ok"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  web:
+    build: ../web
+    restart: unless-stopped
+    environment:
+      PRINTER_LAN_ONLY: "1"
+    ports:
+      - "${KASIR_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          require('http')
+            .get('http://127.0.0.1:3000/login', (r) => { process.exitCode = r.statusCode === 200 ? 0 : 1; r.resume(); })
+            .on('error', () => { process.exitCode = 1; });
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  # Mencadangkan data saat dinyalakan, lalu setiap hari pada JAM_CADANGAN.
+  cadangan:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    init: true
+    entrypoint: ["bash", "/skrip/cadangan.sh"]
+    environment:
+      <<: *postgres-client
+      JAM_CADANGAN: ${JAM_CADANGAN:-17:00}
+      ADA_SALINAN: ${FOLDER_SALINAN:-}
+    volumes:
+      - ./cadangan.sh:/skrip/cadangan.sh:ro
+      - data:/data:ro
+      - ${FOLDER_CADANGAN:-../storage/app/private/cadangan-docker}:/cadangan
+      - ${FOLDER_SALINAN:-tanpa-salinan}:/salinan
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Hanya jalan kalau dipanggil: docker compose run --rm pulihkan
+  pulihkan:
+    image: postgres:18-bookworm
+    profiles: [alat]
+    entrypoint: ["bash", "/skrip/pulihkan.sh"]
+    environment: *postgres-client
+    volumes:
+      - ./pulihkan.sh:/skrip/pulihkan.sh:ro
+      - data:/data
+      - ${FOLDER_ASAL:-../storage/app/private/cadangan}:/asal:ro
+      - ${FOLDER_CADANGAN:-../storage/app/private/cadangan-docker}:/cadangan
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  database:
+  data:
+  tanpa-salinan:

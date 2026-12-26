@@ -1,0 +1,14 @@
+# Hanya yang dibutuhkan migration. Data toko, .env, dan storage tidak boleh masuk ke image.
+*
+!app
+!artisan
+!bootstrap
+!composer.json
+!composer.lock
+!config
+!database/migrations
+!database/factories
+!database/seeders
+!resources/views
+!routes
+bootstrap/cache/*

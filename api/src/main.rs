@@ -55,7 +55,9 @@ async fn main() -> Result<(), BoxError> {
         .unwrap_or_else(|_| "8081".into())
         .parse()?;
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    // Bawaannya hanya untuk komputer ini. Di Docker, API harus bisa dicapai kontainer tampilan.
+    let host = env::var("API_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     tracing::info!("API berjalan di http://{}", listener.local_addr()?);
     axum::serve(
         listener,

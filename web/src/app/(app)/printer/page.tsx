@@ -21,7 +21,7 @@ export default async function PrinterPage() {
             : "Belum diatur. Tombol Cetak struk masih memakai dialog cetak browser."
         }
       />
-      <PrinterForm devices={devices} config={config} />
+      <PrinterForm devices={devices} config={config} lanOnly={process.env.PRINTER_LAN_ONLY === "1"} />
     </div>
   );
 }

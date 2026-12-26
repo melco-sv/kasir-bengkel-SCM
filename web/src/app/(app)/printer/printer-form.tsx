@@ -18,7 +18,14 @@ const hints: Record<PrinterDevice["kind"], string> = {
 
 const keyOf = ({ kind, target }: Pick<PrinterDevice, "kind" | "target">) => (kind === NETWORK ? NETWORK : `${kind}|${target}`);
 
-export function PrinterForm({ devices, config }: { devices: PrinterDevice[]; config: PrinterConfig | null }) {
+type Props = {
+  devices: PrinterDevice[];
+  config: PrinterConfig | null;
+  /** Kontainer Docker tidak bisa menjangkau printer USB dan Bluetooth. */
+  lanOnly: boolean;
+};
+
+export function PrinterForm({ devices, config, lanOnly }: Props) {
   const router = useRouter();
   const [searching, startSearch] = useTransition();
   const [chosen, setChosen] = useState(config ? keyOf(config) : devices[0]?.kind === "usb" ? keyOf(devices[0]) : undefined);
@@ -82,8 +89,9 @@ export function PrinterForm({ devices, config }: { devices: PrinterDevice[]; con
         </legend>
         {options.length === 0 && (
           <p className="rounded-lg bg-raised px-3 py-2 text-sm text-soft">
-            Belum ada printer yang terdeteksi. Colokkan kabel USB printer thermal ke komputer kasir, nyalakan, tunggu
-            beberapa detik, lalu tekan Cari lagi. Untuk Bluetooth, pasangkan dulu di pengaturan Bluetooth Windows.
+            {lanOnly
+              ? "Kasir ini berjalan di Docker, jadi hanya printer LAN atau Wi-Fi yang bisa dipakai. Untuk printer USB atau Bluetooth, jalankan kasir langsung di Windows."
+              : "Belum ada printer yang terdeteksi. Colokkan kabel USB printer thermal ke komputer kasir, nyalakan, tunggu beberapa detik, lalu tekan Cari lagi. Untuk Bluetooth, pasangkan dulu di pengaturan Bluetooth Windows."}
           </p>
         )}
         {options.map((device) => (

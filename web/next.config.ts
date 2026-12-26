@@ -4,6 +4,8 @@ const API_URL = process.env.API_URL ?? "http://127.0.0.1:8081";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Hanya untuk Docker: `next start` yang dipakai jalankan-kasir.ps1 tidak mendukung bentuk ini.
+  output: process.env.NEXT_STANDALONE ? "standalone" : undefined,
   turbopack: {
     // Tanpa ini, folder Laravel di atasnya dianggap akar proyek dan pengaturan CSS lamanya ikut terpakai.
     root: __dirname,
