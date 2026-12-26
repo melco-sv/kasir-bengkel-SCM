@@ -12,6 +12,14 @@ function Test-Url($url) {
     try { (Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false }
 }
 
+# Benar bila hasil bangunan belum ada atau lebih tua dari kode sumbernya, misalnya setelah pembaruan.
+function Test-Outdated($result, $sources) {
+    if (-not (Test-Path $result)) { return $true }
+    $built = (Get-Item $result).LastWriteTime
+    [bool](Get-Item $sources | ForEach-Object { if ($_.PSIsContainer) { Get-ChildItem -LiteralPath $_.FullName -Recurse -File } else { $_ } } |
+            Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1)
+}
+
 function Wait-Url($url, $process, $name) {
     foreach ($i in 1..60) {
         if (Test-Url $url) { return }
@@ -31,12 +39,12 @@ try {
         return
     }
 
-    if ($BangunUlang -or -not (Test-Path $api)) {
+    if (-not $apiRunning -and ($BangunUlang -or (Test-Outdated $api (Join-Path $root 'api\src'), (Join-Path $root 'api\Cargo.lock')))) {
         Write-Host 'Membangun API, beberapa menit...'
         & "$env:USERPROFILE\.cargo\bin\cargo.exe" build --release --manifest-path (Join-Path $root 'api\Cargo.toml')
         if ($LASTEXITCODE -ne 0) { throw 'API gagal dibangun.' }
     }
-    if ($BangunUlang -or -not (Test-Path (Join-Path $root 'web\.next\BUILD_ID'))) {
+    if (-not $webRunning -and ($BangunUlang -or (Test-Outdated (Join-Path $root 'web\.next\BUILD_ID') (Join-Path $root 'web\src'), (Join-Path $root 'web\package-lock.json')))) {
         Write-Host 'Membangun tampilan...'
         if (-not (Test-Path $next)) { npm.cmd --prefix (Join-Path $root 'web') ci }
         npm.cmd --prefix (Join-Path $root 'web') run build
