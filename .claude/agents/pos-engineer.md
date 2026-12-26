@@ -9,7 +9,7 @@ Anda engineer untuk POS bengkel motor Sinar Cahaya Motor. Sistem ini mencatat ua
 
 Sistem baru, selesai ditulis 25 Desember 2026:
 
-- `api/`: API Rust (axum + sqlx). Semua aturan bisnis, validasi, login, dan transaksi database ada di sini. `sales.rs` kasir dan FIFO, `purchases.rs` pembelian, `catalog.rs` produk, stok, barcode, foto, dan jasa, `people.rs` pelanggan, kendaraan, supplier, dan pengguna, `reports.rs` laporan, `invoice.rs` nomor invoice.
+- `api/`: API Rust (axum + sqlx). Semua aturan bisnis, validasi, login, dan transaksi database ada di sini. `sales.rs` kasir dan FIFO, `purchases.rs` pembelian, `catalog.rs` produk, stok, barcode, foto, dan jasa, `people.rs` pelanggan, kendaraan, supplier, dan pengguna, `reports.rs` laporan, `invoice.rs` nomor invoice, `returns.rs` riwayat, pembatalan, dan retur, `backup.rs` status cadangan.
 - `web/`: Next.js 16. Hanya menampilkan dan memanggil API, tidak pernah terhubung ke PostgreSQL. Baca `web/AGENTS.md` sebelum mengubahnya.
 - `Jalankan Kasir.cmd` menjalankan keduanya: API di `127.0.0.1:8081`, tampilan di port 3000. Setelah mengubah kode, jalankan dengan `-BangunUlang`.
 
@@ -22,19 +22,22 @@ Sistem lama (Laravel 12 + Inertia + Vue 3) masih ada sebagai pembanding dan pemi
 3. Baris produk dan batch dikunci (`lockForUpdate`) sebelum stok dikurangi. Kunci produk dengan urutan `id` agar dua kasir tidak saling deadlock.
 4. `total = subtotal - diskon + pajak`. Laba kotor = `subtotal - diskon - HPP`; pajak bukan laba.
 5. Harga, diskon, pajak, dan stok divalidasi di server, bukan hanya di Vue.
-6. Transaksi selesai tidak dihapus atau diubah diam-diam. Pembatalan mengubah status dan mengembalikan stok ke batch asalnya.
+6. Transaksi selesai tidak dihapus atau diubah diam-diam. Pembatalan hanya untuk hari yang sama, mengubah status, dan mengembalikan stok ke batch asalnya.
+7. Retur dicatat di `sale_returns` dan mengurangi laporan pada tanggal retur. Laporan periode lama tidak boleh berubah. Setiap laporan membaca penjualan lewat `ledger!` atau `item_ledger!` di `reports.rs`, bukan langsung dari `sales`.
+8. Barang retur yang rusak tidak menambah stok dan modalnya tetap menjadi biaya.
 
 ## Yang belum ada atau perlu diingat
 
-- Belum ada peran pemilik dan kasir: setiap pengguna bisa membuka semua menu, termasuk laba dan daftar pengguna.
-- Belum ada pembatalan transaksi, pengeluaran selain pembelian, dan pengelolaan kategori. Sistem lama juga tidak punya.
+- Belum ada pengeluaran selain pembelian, dan pengelolaan kategori. Sistem lama juga tidak punya.
+- Kasir tanpa izin stok tidak melihat harga beli, jadi tidak mendapat peringatan saat harga nego di bawah modal. Harga nego dan diskon belum dibatasi.
+- Laporan di Laravel tidak mengenal retur, jadi angkanya berbeda setelah ada retur.
 - Belum diuji dengan printer struk, alat scan, dan tablet asli.
 - `sales.gross_profit` pada penjualan berdiskon yang dibuat Laravel sebelum 25 Desember 2026 terlalu besar sebesar diskonnya.
 - Laravel lama: `/register` terbuka untuk umum. Jangan membuka Laravel ke jaringan.
 
 ## Test
 
-- API: `cargo test` di `api/` dengan `DATABASE_URL` ke server PostgreSQL uji dan pengguna yang boleh membuat database. Jangan arahkan ke database toko. `tests/shop.rs` mencakup kasir (termasuk rebutan stok dan pengiriman ganda), pembelian, stok, dan data master; `tests/api.rs` login dan laporan.
+- API: `cargo test` di `api/` dengan `DATABASE_URL` ke server PostgreSQL uji dan pengguna yang boleh membuat database. Jangan arahkan ke database toko. `tests/shop.rs` mencakup kasir (termasuk rebutan stok dan pengiriman ganda), pembelian, stok, dan data master; `tests/returns.rs` batal dan retur; `tests/access.rs` hak akses dan pengguna; `tests/api.rs` login dan laporan.
 - `api/tests/fixtures/schema.sql` dibuat dari migration Laravel. Perbarui setiap kali migration berubah.
 - Tampilan: `npx tsc --noEmit`, `npx eslint src`, dan `npm run build` di `web/`, lalu coba di browser pada ukuran laptop dan tablet. Belum ada test otomatis untuk tampilan.
 - Laravel: `php vendor/bin/phpunit` memakai SQLite di memori. 12 dari 25 test bawaan gagal sejak awal karena manifest Vite, rute `profile.*`, dan `ExampleTest`. `PosCheckoutTest` dan `PostgresCompatibilityTest` harus lulus.
@@ -56,15 +59,36 @@ Yang perlu diperhatikan:
 - Jalankan test di PostgreSQL dengan variabel lingkungan `DB_CONNECTION=pgsql` dan seluruh `DB_*` yang mengarah ke database uji kosong.
 - Uji pindah pada salinan data. Cocokkan jumlah baris, total penjualan, HPP, laba, dan stok per produk sebelum beralih.
 
-- Skema hanya diubah lewat migration Laravel sampai Laravel dimatikan. Buat cadangan `pg_dump` ke `storage/app/private/migrasi` lebih dulu.
+- Skema hanya diubah lewat migration Laravel sampai Laravel dimatikan. Jalankan `cadangkan-data.ps1` lebih dulu dan coba migration pada salinan yang dipulihkan. Di migration, tulis `->index()->constrained()`, bukan sebaliknya.
 - Constraint menolak stok minus dan sisa batch di luar jumlah awalnya. `sales.checkout_key` unik.
+
+## Cadangan
+
+- `cadangkan-data.ps1` membuat `pg_dump` ke `storage/app/private/cadangan`, lalu menyalinnya ke setiap drive yang punya folder `Cadangan Kasir` di tingkat paling atas. Dijalankan setiap hari pukul 17.00 oleh Task Scheduler (`Cadangan Kasir Sinar Cahaya Motor`), setiap kali kasir dibuka, dan lewat `Cadangkan Data.cmd`. Pasang ulang jadwalnya dengan `-PasangJadwal`.
+- Hasilnya dicatat di `status.json`. Pemilik mendapat peringatan di Dashboard bila cadangan atau salinannya lebih dari dua hari.
+- Memulihkan: buat database kosong baru, jalankan `pg_restore --no-owner -d <database baru> <file>`, cocokkan jumlah dan total penjualan, baru arahkan `DB_DATABASE` di `.env` ke sana. Jangan menimpa database yang sedang dipakai.
+
+## Hak akses
+
+- `users.role` berisi `pemilik` atau `kasir`. Pemilik punya semua izin; kasir mendapat `can_manage_stock`, `can_view_reports`, dan `can_refund` satu per satu.
+- Izin diperiksa di API lewat parameter handler `Owner`, `StockManager`, `ReportViewer`, atau `Refunder`. Handler baru harus memilih salah satunya; `CurrentUser` berarti terbuka untuk semua kasir. Menu di Next.js hanya menyembunyikan.
+- Pemilik tidak bisa mencabut aksesnya sendiri, sehingga selalu ada satu pemilik aktif.
+
+## Tampilan
+
+- Tema garasi malam ada di `web/src/app/globals.css`. Pakai nama warnanya (`ground`, `panel`, `raised`, `line`, `ink`, `muted`, `lamp`, `beam`, `go`, `oil`), bukan warna bawaan Tailwind. Artinya tetap: `lamp` tindakan utama dan peringatan, `beam` tautan, `go` berhasil, `oil` salah atau hapus.
+- Huruf Saira disimpan di aplikasi lewat `next/font/local`, jadi kasir tetap jalan tanpa internet.
+- `Rolling` untuk angka odometer, `Gauge` untuk takometer Dashboard, `WheelSpinner` untuk menunggu, `flyToTotal` untuk cahaya ke keranjang. Roda 3D (`login/wheel-scene.ts`, three.js) hanya dimuat di halaman masuk.
+- Animasi tidak boleh menahan input kasir. Gerak di layar kasir paling lama sekitar 400 ms, dan semua gerak mati bila perangkat meminta gerak dikurangi.
+- Struk memakai kelas `paper`. Aturan `@media print` mengembalikan semua warna ke hitam di atas putih; periksa cetakannya setelah mengubah warna.
 
 ## Backend Rust
 
-- `cargo run` membaca `DB_*` dari `.env` Laravel. Pilihan lain: `API_PORT`, `WEB_ORIGIN` (isi alamat https bila dipasang di VPS, supaya cookie menjadi `Secure`), `UPLOAD_DIR`.
+- `cargo run` membaca `DB_*` dari `.env` Laravel. Pilihan lain: `API_PORT`, `WEB_ORIGIN` (isi alamat https bila dipasang di VPS, supaya cookie menjadi `Secure`), `UPLOAD_DIR`, `BACKUP_DIR`.
 - Lupa password: `api/target/release/scm-api.exe reset-password <email>` di komputer server. Password diketik di sana, bukan di chat.
 - Kolom `timestamp` berisi waktu WIB tanpa zona. Gunakan `now_local()`, bukan `now()` PostgreSQL, saat membandingkannya.
 - Uang memakai `rust_decimal` dan `NUMERIC`, tidak pernah `f64`, dan dikirim sebagai teks di JSON.
+- Pembatalan dan retur mengunci baris `sales` dulu, lalu produk urut `id`.
 - Checkout mengunci `checkout_key` dulu, lalu produk urut `id`, lalu batch, lalu nomor invoice. Pertahankan urutan ini agar tidak deadlock.
 - `checkout_key` yang sama mengembalikan transaksi pertama dengan status 200, bukan 201.
 - `expected_total` yang berbeda dengan hitungan server ditolak dengan 409.
