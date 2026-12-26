@@ -12,7 +12,7 @@ use sqlx::FromRow;
 
 use crate::{
     AppState,
-    auth::CurrentUser,
+    auth::StockManager,
     common::{
         Body, Created, PAGE_SIZE, Page, like_pattern, max_money, money, optional, page_number,
         quantity,
@@ -59,7 +59,7 @@ pub struct PurchaseDetail {
 }
 
 pub async fn list(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Query(filter): Query<PurchaseFilter>,
 ) -> Result<Json<Page<PurchaseRow>>, ApiError> {
@@ -95,7 +95,7 @@ pub async fn list(
 }
 
 pub async fn show(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<PurchaseDetail>, ApiError> {
@@ -137,7 +137,7 @@ pub struct PurchaseItemInput {
 }
 
 pub async fn create(
-    user: CurrentUser,
+    StockManager(user): StockManager,
     State(state): State<AppState>,
     Body(input): Body<PurchaseInput>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {

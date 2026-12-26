@@ -12,6 +12,8 @@ pub enum ApiError {
     InvalidCredentials,
     TooManyAttempts,
     Forbidden,
+    NoPermission,
+    Inactive,
     NotFound,
     Invalid(Cow<'static, str>),
     Conflict(Cow<'static, str>),
@@ -34,6 +36,14 @@ impl ApiError {
                 "Terlalu banyak percobaan login. Coba lagi dalam satu menit.".into(),
             ),
             Self::Forbidden => (StatusCode::FORBIDDEN, "Permintaan ditolak.".into()),
+            Self::NoPermission => (
+                StatusCode::FORBIDDEN,
+                "Akun Anda tidak punya izin untuk ini. Hubungi pemilik toko.".into(),
+            ),
+            Self::Inactive => (
+                StatusCode::FORBIDDEN,
+                "Akun ini dinonaktifkan. Hubungi pemilik toko.".into(),
+            ),
             Self::NotFound => (StatusCode::NOT_FOUND, "Data tidak ditemukan.".into()),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
             Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),

@@ -1,6 +1,7 @@
 -- Password semua pengguna: rahasia-uji
-INSERT INTO users (id, name, email, password) VALUES
-    (1, 'Pemilik', 'Pemilik@example.com', '$2y$04$7rIs6wFZLay85yIkIhaBPuZ8jf3o.6X9L0WKQ5ka0bj7vcGPwBpoC');
+INSERT INTO users (id, name, email, role, password) VALUES
+    (1, 'Pemilik', 'Pemilik@example.com', 'pemilik', '$2y$04$7rIs6wFZLay85yIkIhaBPuZ8jf3o.6X9L0WKQ5ka0bj7vcGPwBpoC'),
+    (2, 'Kasir', 'kasir@example.com', 'kasir', '$2y$04$7rIs6wFZLay85yIkIhaBPuZ8jf3o.6X9L0WKQ5ka0bj7vcGPwBpoC');
 INSERT INTO categories (id, name, slug) VALUES (1, 'Oli', 'oli');
 INSERT INTO products (id, category_id, code, name, purchase_price, selling_price, stock, minimum_stock, deleted_at) VALUES
     (1, 1, 'A', 'Oli A', 60000, 100000, 2, 5, NULL),

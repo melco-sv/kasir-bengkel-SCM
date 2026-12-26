@@ -7,10 +7,48 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
-use crate::{AppState, auth::CurrentUser, common::Page, error::ApiError, now_local};
+use crate::{
+    AppState,
+    auth::{ReportViewer, StockManager},
+    common::Page,
+    error::ApiError,
+    now_local,
+};
 
 const PAGE_SIZE: i64 = 20;
 const MAX_RANGE_DAYS: i64 = 366;
+
+/// Penjualan selesai sebagai angka positif dan retur sebagai angka negatif pada tanggal retur.
+/// `sales` bernilai 1 untuk penjualan dan 0 untuk retur.
+macro_rules! ledger {
+    () => {
+        "WITH ledger AS (
+            SELECT date, payment_method AS method, 1 AS sales, subtotal, discount_amount AS discount,
+                   tax_amount AS tax, total, total_cogs AS cogs, gross_profit AS profit
+            FROM sales WHERE status = 'completed' AND deleted_at IS NULL
+            UNION ALL
+            SELECT date, refund_method, 0, -subtotal, -discount_amount, -tax_amount, -total, -total_cogs, -gross_profit
+            FROM sale_returns
+         ) "
+    };
+}
+
+/// Baris barang dan jasa dengan aturan yang sama seperti `ledger`.
+macro_rules! item_ledger {
+    () => {
+        "WITH items AS (
+            SELECT s.date, i.item_type, coalesce(i.product_id, i.service_id) AS id, i.item_name AS name,
+                   i.quantity, i.subtotal, i.cogs
+            FROM sale_items i JOIN sales s ON s.id = i.sale_id
+            WHERE s.status = 'completed' AND s.deleted_at IS NULL
+            UNION ALL
+            SELECT r.date, i.item_type, coalesce(i.product_id, i.service_id), i.item_name,
+                   -ri.quantity, -ri.subtotal, -ri.cogs
+            FROM sale_return_items ri JOIN sale_returns r ON r.id = ri.sale_return_id
+            JOIN sale_items i ON i.id = ri.sale_item_id
+         ) "
+    };
+}
 
 // ---------------------------------------------------------------- Dashboard
 
@@ -59,32 +97,32 @@ pub struct Dashboard {
 }
 
 pub async fn dashboard(
-    _: CurrentUser,
+    _: ReportViewer,
     State(state): State<AppState>,
 ) -> Result<Json<Dashboard>, ApiError> {
     let now = now_local();
     let today = now.date();
     let tomorrow = today + Days::new(1);
 
-    let summary = sqlx::query_as(
-        "SELECT count(*) AS transactions, coalesce(sum(total), 0) AS revenue,
-                coalesce(sum(gross_profit), 0) AS profit
-         FROM sales
-         WHERE status = 'completed' AND deleted_at IS NULL AND date >= $1 AND date < $2",
-    )
+    let summary = sqlx::query_as(concat!(
+        ledger!(),
+        "SELECT coalesce(sum(sales), 0) AS transactions, coalesce(sum(total), 0) AS revenue,
+                coalesce(sum(profit), 0) AS profit
+         FROM ledger WHERE date >= $1 AND date < $2",
+    ))
     .bind(today)
     .bind(tomorrow)
     .fetch_one(&state.db)
     .await?;
 
-    let sales_chart = sqlx::query_as(
-        "SELECT day::date AS date, count(s.id) AS transactions,
-                coalesce(sum(s.total), 0) AS revenue, coalesce(sum(s.gross_profit), 0) AS profit
+    let sales_chart = sqlx::query_as(concat!(
+        ledger!(),
+        "SELECT day::date AS date, coalesce(sum(l.sales), 0) AS transactions,
+                coalesce(sum(l.total), 0) AS revenue, coalesce(sum(l.profit), 0) AS profit
          FROM generate_series($1::date, $2::date, interval '1 day') AS day
-         LEFT JOIN sales s ON s.date >= day AND s.date < day + interval '1 day'
-              AND s.status = 'completed' AND s.deleted_at IS NULL
+         LEFT JOIN ledger l ON l.date >= day AND l.date < day + interval '1 day'
          GROUP BY day ORDER BY day",
-    )
+    ))
     .bind(today - Days::new(6))
     .bind(today)
     .fetch_all(&state.db)
@@ -123,13 +161,12 @@ async fn top_items(
     item_type: &str,
     since: NaiveDateTime,
 ) -> Result<Vec<TopItem>, ApiError> {
-    Ok(sqlx::query_as(
-        "SELECT coalesce(i.product_id, i.service_id) AS id, i.item_name AS name,
-                sum(i.quantity) AS quantity, sum(i.subtotal) AS revenue
-         FROM sale_items i JOIN sales s ON s.id = i.sale_id
-         WHERE i.item_type = $1 AND s.date >= $2 AND s.status = 'completed' AND s.deleted_at IS NULL
-         GROUP BY 1, 2 ORDER BY quantity DESC, name LIMIT 5",
-    )
+    Ok(sqlx::query_as(concat!(
+        item_ledger!(),
+        "SELECT id, name, sum(quantity) AS quantity, sum(subtotal) AS revenue
+         FROM items WHERE item_type = $1 AND date >= $2
+         GROUP BY 1, 2 HAVING sum(quantity) > 0 ORDER BY 3 DESC, 2 LIMIT 5",
+    ))
     .bind(item_type)
     .bind(since)
     .fetch_all(&state.db)
@@ -152,6 +189,8 @@ struct SalesSummary {
     revenue: Decimal,
     cogs: Decimal,
     gross_profit: Decimal,
+    /// Uang yang dikembalikan; sudah dikurangkan dari omzet.
+    refunded: Decimal,
 }
 
 #[derive(Serialize, FromRow)]
@@ -166,6 +205,19 @@ struct SaleRow {
     gross_profit: Decimal,
 }
 
+#[derive(Serialize, FromRow)]
+struct ReturnRow {
+    id: i64,
+    sale_id: i64,
+    invoice_number: String,
+    date: NaiveDateTime,
+    user: String,
+    reason: String,
+    refund_method: String,
+    total: Decimal,
+    gross_profit: Decimal,
+}
+
 #[derive(Serialize)]
 pub struct SalesReport {
     start_date: NaiveDate,
@@ -173,10 +225,11 @@ pub struct SalesReport {
     summary: SalesSummary,
     daily_chart: Vec<DailySales>,
     sales: Page<SaleRow>,
+    returns: Vec<ReturnRow>,
 }
 
 pub async fn sales(
-    _: CurrentUser,
+    _: ReportViewer,
     State(state): State<AppState>,
     Query(filter): Query<SalesFilter>,
 ) -> Result<Json<SalesReport>, ApiError> {
@@ -197,27 +250,25 @@ pub async fn sales(
     let page = filter.page.unwrap_or(1).clamp(1, 1_000_000);
     let until = end_date + Days::new(1);
 
-    let summary: SalesSummary = sqlx::query_as(
-        "SELECT count(*) AS transactions, coalesce(sum(total), 0) AS revenue,
-                coalesce(sum(total_cogs), 0) AS cogs, coalesce(sum(gross_profit), 0) AS gross_profit
-         FROM sales
-         WHERE status = 'completed' AND deleted_at IS NULL AND date >= $1 AND date < $2
-           AND ($3::text IS NULL OR payment_method = $3)",
-    )
+    let summary: SalesSummary = sqlx::query_as(concat!(
+        ledger!(),
+        "SELECT coalesce(sum(sales), 0) AS transactions, coalesce(sum(total), 0) AS revenue,
+                coalesce(sum(cogs), 0) AS cogs, coalesce(sum(profit), 0) AS gross_profit,
+                coalesce(-sum(total) FILTER (WHERE sales = 0), 0) AS refunded
+         FROM ledger WHERE date >= $1 AND date < $2 AND ($3::text IS NULL OR method = $3)",
+    ))
     .bind(start_date)
     .bind(until)
     .bind(&method)
     .fetch_one(&state.db)
     .await?;
 
-    let daily_chart = sqlx::query_as(
-        "SELECT date::date AS date, count(*) AS transactions,
-                sum(total) AS revenue, sum(gross_profit) AS profit
-         FROM sales
-         WHERE status = 'completed' AND deleted_at IS NULL AND date >= $1 AND date < $2
-           AND ($3::text IS NULL OR payment_method = $3)
+    let daily_chart = sqlx::query_as(concat!(
+        ledger!(),
+        "SELECT date::date AS date, sum(sales) AS transactions, sum(total) AS revenue, sum(profit) AS profit
+         FROM ledger WHERE date >= $1 AND date < $2 AND ($3::text IS NULL OR method = $3)
          GROUP BY 1 ORDER BY 1",
-    )
+    ))
     .bind(start_date)
     .bind(until)
     .bind(&method)
@@ -242,7 +293,21 @@ pub async fn sales(
     .fetch_all(&state.db)
     .await?;
 
+    let returns = sqlx::query_as(
+        r#"SELECT r.id, r.sale_id, s.invoice_number, r.date, u.name AS "user", r.reason, r.refund_method,
+                  r.total, r.gross_profit
+           FROM sale_returns r JOIN sales s ON s.id = r.sale_id JOIN users u ON u.id = r.user_id
+           WHERE r.date >= $1 AND r.date < $2 AND ($3::text IS NULL OR r.refund_method = $3)
+           ORDER BY r.date DESC, r.id DESC"#,
+    )
+    .bind(start_date)
+    .bind(until)
+    .bind(&method)
+    .fetch_all(&state.db)
+    .await?;
+
     Ok(Json(SalesReport {
+        returns,
         start_date,
         end_date,
         sales: Page {
@@ -272,6 +337,7 @@ struct ProfitLossSummary {
     net_sales: Decimal,
     cogs: Decimal,
     gross_profit: Decimal,
+    refunded: Decimal,
 }
 
 #[derive(Serialize, FromRow)]
@@ -289,7 +355,7 @@ pub struct ProfitLoss {
 }
 
 pub async fn profit_loss(
-    _: CurrentUser,
+    _: ReportViewer,
     State(state): State<AppState>,
     Query(filter): Query<MonthFilter>,
 ) -> Result<Json<ProfitLoss>, ApiError> {
@@ -299,26 +365,27 @@ pub async fn profit_loss(
     };
     let until = start + Months::new(1);
 
-    let summary = sqlx::query_as(
-        "SELECT count(*) AS transactions, coalesce(sum(subtotal), 0) AS gross_sales,
-                coalesce(sum(discount_amount), 0) AS discount, coalesce(sum(tax_amount), 0) AS tax,
-                coalesce(sum(total), 0) AS net_sales, coalesce(sum(total_cogs), 0) AS cogs,
-                coalesce(sum(gross_profit), 0) AS gross_profit
-         FROM sales
-         WHERE status = 'completed' AND deleted_at IS NULL AND date >= $1 AND date < $2",
-    )
+    let summary = sqlx::query_as(concat!(
+        ledger!(),
+        "SELECT coalesce(sum(sales), 0) AS transactions, coalesce(sum(subtotal), 0) AS gross_sales,
+                coalesce(sum(discount), 0) AS discount, coalesce(sum(tax), 0) AS tax,
+                coalesce(sum(total), 0) AS net_sales, coalesce(sum(cogs), 0) AS cogs,
+                coalesce(sum(profit), 0) AS gross_profit,
+                coalesce(-sum(total) FILTER (WHERE sales = 0), 0) AS refunded
+         FROM ledger WHERE date >= $1 AND date < $2",
+    ))
     .bind(start)
     .bind(until)
     .fetch_one(&state.db)
     .await?;
 
-    let breakdown = sqlx::query_as(
-        "SELECT coalesce(sum(i.subtotal) FILTER (WHERE i.item_type = 'product'), 0) AS product_revenue,
-                coalesce(sum(i.cogs) FILTER (WHERE i.item_type = 'product'), 0) AS product_cogs,
-                coalesce(sum(i.subtotal) FILTER (WHERE i.item_type = 'service'), 0) AS service_revenue
-         FROM sale_items i JOIN sales s ON s.id = i.sale_id
-         WHERE s.status = 'completed' AND s.deleted_at IS NULL AND s.date >= $1 AND s.date < $2",
-    )
+    let breakdown = sqlx::query_as(concat!(
+        item_ledger!(),
+        "SELECT coalesce(sum(subtotal) FILTER (WHERE item_type = 'product'), 0) AS product_revenue,
+                coalesce(sum(cogs) FILTER (WHERE item_type = 'product'), 0) AS product_cogs,
+                coalesce(sum(subtotal) FILTER (WHERE item_type = 'service'), 0) AS service_revenue
+         FROM items WHERE date >= $1 AND date < $2",
+    ))
     .bind(start)
     .bind(until)
     .fetch_one(&state.db)
@@ -368,7 +435,7 @@ pub struct StockReport {
 }
 
 pub async fn stock(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Query(filter): Query<StockFilter>,
 ) -> Result<Json<StockReport>, ApiError> {
@@ -431,6 +498,8 @@ struct CashflowSummary {
     cash_in: Decimal,
     cash_out: Decimal,
     net: Decimal,
+    /// Bagian dari uang keluar yang dikembalikan ke pelanggan.
+    refunded: Decimal,
     gross_profit: Decimal,
     sales: i64,
     purchases: i64,
@@ -447,7 +516,10 @@ struct CashflowDay {
 #[derive(Serialize, FromRow)]
 struct CashflowEntry {
     id: i64,
-    direction: String,
+    /// `sale`, `purchase`, atau `return`.
+    kind: String,
+    /// Penjualan atau pembelian yang dibuka saat barisnya diklik.
+    link_id: i64,
     date: NaiveDateTime,
     reference: String,
     party: Option<String>,
@@ -465,7 +537,7 @@ pub struct Cashflow {
 }
 
 pub async fn cashflow(
-    _: CurrentUser,
+    _: ReportViewer,
     State(state): State<AppState>,
     Query(filter): Query<RangeFilter>,
 ) -> Result<Json<Cashflow>, ApiError> {
@@ -474,13 +546,16 @@ pub async fn cashflow(
     let (start_date, end_date) = date_range(&filter.start_date, &filter.end_date, first, last)?;
 
     let summary = sqlx::query_as(
-        "SELECT s.cash_in, p.cash_out, s.cash_in - p.cash_out AS net, s.gross_profit, s.sales, p.purchases
+        "SELECT s.cash_in, p.cash_out + r.refunded AS cash_out, s.cash_in - p.cash_out - r.refunded AS net,
+                r.refunded, s.gross_profit - r.profit AS gross_profit, s.sales, p.purchases
          FROM (SELECT coalesce(sum(total), 0) AS cash_in, coalesce(sum(gross_profit), 0) AS gross_profit,
                       count(*) AS sales
                FROM sales WHERE status = 'completed' AND deleted_at IS NULL
                  AND date >= $1 AND date < $2::date + 1) s,
               (SELECT coalesce(sum(total), 0) AS cash_out, count(*) AS purchases
-               FROM purchases WHERE deleted_at IS NULL AND date BETWEEN $1 AND $2) p",
+               FROM purchases WHERE deleted_at IS NULL AND date BETWEEN $1 AND $2) p,
+              (SELECT coalesce(sum(total), 0) AS refunded, coalesce(sum(gross_profit), 0) AS profit
+               FROM sale_returns WHERE date >= $1 AND date < $2::date + 1) r",
     )
     .bind(start_date)
     .bind(end_date)
@@ -491,8 +566,12 @@ pub async fn cashflow(
         "WITH masuk AS (SELECT date::date AS hari, sum(total) AS total FROM sales
                         WHERE status = 'completed' AND deleted_at IS NULL
                           AND date >= $1 AND date < $2::date + 1 GROUP BY 1),
-              keluar AS (SELECT date AS hari, sum(total) AS total FROM purchases
-                         WHERE deleted_at IS NULL AND date BETWEEN $1 AND $2 GROUP BY 1)
+              keluar AS (SELECT hari, sum(total) AS total FROM (
+                             SELECT date AS hari, total FROM purchases
+                             WHERE deleted_at IS NULL AND date BETWEEN $1 AND $2
+                             UNION ALL
+                             SELECT date::date, total FROM sale_returns
+                             WHERE date >= $1 AND date < $2::date + 1) o GROUP BY 1)
          SELECT d::date AS date, coalesce(masuk.total, 0) AS cash_in, coalesce(keluar.total, 0) AS cash_out,
                 coalesce(masuk.total, 0) - coalesce(keluar.total, 0) AS net
          FROM generate_series($1::date, $2::date, interval '1 day') AS d
@@ -505,15 +584,20 @@ pub async fn cashflow(
     .await?;
 
     let transactions = sqlx::query_as(
-        "SELECT s.id, 'in' AS direction, s.date, s.invoice_number AS reference, c.name AS party,
+        "SELECT s.id, 'sale' AS kind, s.id AS link_id, s.date, s.invoice_number AS reference, c.name AS party,
                 s.total AS amount, s.payment_method
          FROM sales s LEFT JOIN customers c ON c.id = s.customer_id AND c.deleted_at IS NULL
          WHERE s.status = 'completed' AND s.deleted_at IS NULL AND s.date >= $1 AND s.date < $2::date + 1
          UNION ALL
-         SELECT p.id, 'out', p.date::timestamp, p.invoice_number, v.name, p.total, NULL
+         SELECT r.id, 'return', s.id, r.date, s.invoice_number, c.name, r.total, r.refund_method
+         FROM sale_returns r JOIN sales s ON s.id = r.sale_id
+         LEFT JOIN customers c ON c.id = s.customer_id AND c.deleted_at IS NULL
+         WHERE r.date >= $1 AND r.date < $2::date + 1
+         UNION ALL
+         SELECT p.id, 'purchase', p.id, p.date::timestamp, p.invoice_number, v.name, p.total, NULL
          FROM purchases p LEFT JOIN suppliers v ON v.id = p.supplier_id AND v.deleted_at IS NULL
          WHERE p.deleted_at IS NULL AND p.date BETWEEN $1 AND $2
-         ORDER BY date DESC, direction, id DESC",
+         ORDER BY date DESC, kind DESC, id DESC",
     )
     .bind(start_date)
     .bind(end_date)

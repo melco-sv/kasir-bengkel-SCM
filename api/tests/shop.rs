@@ -3,41 +3,9 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::Client;
-use serde_json::{Value, json};
+use common::{Client, cart, stock, with};
+use serde_json::json;
 use sqlx::PgPool;
-use uuid::Uuid;
-
-fn cart(items: Value, total: &str) -> Value {
-    json!({
-        "checkout_key": Uuid::new_v4(), "items": items, "payment_method": "qris", "expected_total": total,
-    })
-}
-
-fn with(mut body: Value, changes: Value) -> Value {
-    body.as_object_mut()
-        .unwrap()
-        .extend(changes.as_object().unwrap().clone());
-    body
-}
-
-/// Stok produk dan jumlah sisa batch; keduanya harus selalu sama.
-async fn stock(db: &PgPool, id: i64) -> i64 {
-    let (stock, batches): (i32, i64) = sqlx::query_as(
-        "SELECT stock, (SELECT coalesce(sum(remaining_quantity), 0) FROM product_batches WHERE product_id = p.id)
-         FROM products p WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await
-    .unwrap();
-    assert_eq!(
-        i64::from(stock),
-        batches,
-        "stok produk {id} tidak sama dengan batch"
-    );
-    batches
-}
 
 async fn count_sales(db: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM sales WHERE checkout_key IS NOT NULL")
@@ -491,12 +459,12 @@ async fn customers_vehicles_suppliers_and_services_can_be_managed(db: PgPool) {
 async fn users_can_be_added_and_change_their_password(db: PgPool) {
     let client = Client::logged_in(db.clone()).await;
     let other_session = Client::logged_in(db.clone()).await;
-    let short = json!({ "name": "Kasir", "email": "kasir@example.com", "password": "pendek" });
+    let short = json!({ "name": "Kasir", "email": "baru@example.com", "password": "pendek", "role": "kasir" });
     assert_eq!(
         client.post("/api/users", short).await.status,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    let user = json!({ "name": "Kasir", "email": "Kasir@example.com", "password": "password-uji" });
+    let user = json!({ "name": "Kasir", "email": "Baru@example.com", "password": "password-uji", "role": "kasir" });
     assert_eq!(
         client.post("/api/users", user.clone()).await.status,
         StatusCode::CREATED
@@ -507,7 +475,7 @@ async fn users_can_be_added_and_change_their_password(db: PgPool) {
     );
     assert_eq!(
         Client::new(db.clone())
-            .login("kasir@example.com", "password-uji")
+            .login("baru@example.com", "password-uji")
             .await
             .status,
         StatusCode::OK
@@ -568,8 +536,10 @@ async fn new_endpoints_require_login(db: PgPool) {
         "suppliers",
         "purchases",
         "purchases/1",
+        "sales",
         "sales/1",
         "users",
+        "backup",
         "images/products/a.png",
     ] {
         assert_eq!(
@@ -588,6 +558,8 @@ async fn new_endpoints_require_login(db: PgPool) {
         "suppliers",
         "purchases",
         "sales",
+        "sales/1/cancel",
+        "sales/1/returns",
         "users",
     ] {
         assert_eq!(

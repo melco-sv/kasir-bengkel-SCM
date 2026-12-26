@@ -36,7 +36,59 @@ pub struct CurrentUser {
     pub id: i64,
     name: String,
     email: String,
+    role: String,
+    is_active: bool,
+    /// Izin yang berlaku; pemilik selalu punya semuanya.
+    pub can_manage_stock: bool,
+    pub can_view_reports: bool,
+    pub can_refund: bool,
 }
+
+/// Kolom untuk `CurrentUser` dari tabel `users u`.
+macro_rules! user_columns {
+    () => {
+        "u.id, u.name, u.email, u.role, u.is_active,
+         u.role = 'pemilik' OR u.can_manage_stock AS can_manage_stock,
+         u.role = 'pemilik' OR u.can_view_reports AS can_view_reports,
+         u.role = 'pemilik' OR u.can_refund AS can_refund"
+    };
+}
+pub(crate) use user_columns;
+
+impl CurrentUser {
+    pub fn is_owner(&self) -> bool {
+        self.role == "pemilik"
+    }
+}
+
+/// Pengguna dengan izin tertentu. Handler yang memakainya menolak pengguna tanpa izin itu.
+macro_rules! permission {
+    ($name:ident, $allowed:expr) => {
+        #[allow(dead_code, reason = "tidak semua handler memerlukan penggunanya")]
+        pub struct $name(pub CurrentUser);
+
+        impl FromRequestParts<AppState> for $name {
+            type Rejection = ApiError;
+
+            async fn from_request_parts(
+                parts: &mut Parts,
+                state: &AppState,
+            ) -> Result<Self, ApiError> {
+                let user = CurrentUser::from_request_parts(parts, state).await?;
+                let allowed: fn(&CurrentUser) -> bool = $allowed;
+                if allowed(&user) {
+                    Ok(Self(user))
+                } else {
+                    Err(ApiError::NoPermission)
+                }
+            }
+        }
+    };
+}
+permission!(Owner, |user| user.is_owner());
+permission!(StockManager, |user| user.can_manage_stock);
+permission!(ReportViewer, |user| user.can_view_reports);
+permission!(Refunder, |user| user.can_refund);
 
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
@@ -44,15 +96,24 @@ impl FromRequestParts<AppState> for CurrentUser {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let jar = CookieJar::from_headers(&parts.headers);
         let token = jar.get(SESSION_COOKIE).ok_or(ApiError::Unauthenticated)?;
-        sqlx::query_as(
-            "SELECT u.id, u.name, u.email FROM api_sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = $1 AND s.expires_at > now()",
-        )
+        sqlx::query_as(concat!(
+            "SELECT ",
+            user_columns!(),
+            " FROM api_sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = $1 AND s.expires_at > now() AND u.is_active",
+        ))
         .bind(hash_token(token.value()))
         .fetch_optional(&state.db)
         .await?
         .ok_or(ApiError::Unauthenticated)
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct Account {
+    #[sqlx(flatten)]
+    user: CurrentUser,
+    password: String,
 }
 
 pub async fn login(
@@ -65,18 +126,27 @@ pub async fn login(
         return Err(ApiError::TooManyAttempts);
     }
 
-    let found: Option<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, name, email, password FROM users WHERE lower(email) = $1")
-            .bind(&email)
-            .fetch_optional(&state.db)
-            .await?;
+    let found: Option<Account> = sqlx::query_as(concat!(
+        "SELECT u.password, ",
+        user_columns!(),
+        " FROM users u WHERE lower(u.email) = $1",
+    ))
+    .bind(&email)
+    .fetch_optional(&state.db)
+    .await?;
 
-    let hash = found.as_ref().map_or(DUMMY_HASH, |user| &user.3).to_owned();
+    let hash = found
+        .as_ref()
+        .map_or(DUMMY_HASH, |account| &account.password)
+        .to_owned();
     let matches = verify_password(input.password, hash).await?;
-    let Some((id, name, email, _)) = found.filter(|_| matches) else {
+    let Some(Account { user, .. }) = found.filter(|_| matches) else {
         return Err(ApiError::InvalidCredentials);
     };
-    state.login_limiter.clear(&email.to_lowercase());
+    state.login_limiter.clear(&email);
+    if !user.is_active {
+        return Err(ApiError::Inactive);
+    }
 
     let token = hex::encode(rand::random::<[u8; 32]>());
     sqlx::query("DELETE FROM api_sessions WHERE expires_at <= now()")
@@ -87,7 +157,7 @@ pub async fn login(
          VALUES ($1, $2, now() + make_interval(hours => $3))",
     )
     .bind(hash_token(&token))
-    .bind(id)
+    .bind(user.id)
     .bind(SESSION_HOURS)
     .execute(&state.db)
     .await?;
@@ -98,7 +168,7 @@ pub async fn login(
         .http_only(true)
         .same_site(SameSite::Lax)
         .secure(secure);
-    Ok((jar.add(cookie), Json(CurrentUser { id, name, email })))
+    Ok((jar.add(cookie), Json(user)))
 }
 
 pub async fn logout(

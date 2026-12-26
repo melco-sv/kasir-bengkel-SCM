@@ -109,7 +109,7 @@ async fn profit_loss_covers_whole_month_and_skips_cancelled_sales(db: PgPool) {
         reply.body["summary"],
         json!({
             "transactions": 2, "gross_sales": "150000.00", "discount": "30000.00", "tax": "5000.00",
-            "net_sales": "125000.00", "cogs": "60000.00", "gross_profit": "60000.00",
+            "net_sales": "125000.00", "cogs": "60000.00", "gross_profit": "60000.00", "refunded": "0",
         })
     );
     assert_eq!(

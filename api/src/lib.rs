@@ -1,4 +1,5 @@
 mod auth;
+mod backup;
 mod catalog;
 mod common;
 mod error;
@@ -6,6 +7,7 @@ mod invoice;
 mod people;
 mod purchases;
 mod reports;
+mod returns;
 mod sales;
 
 use std::{path::PathBuf, sync::Arc};
@@ -27,15 +29,17 @@ pub struct AppState {
     db: PgPool,
     web_origin: Arc<str>,
     upload_dir: Arc<PathBuf>,
+    backup_dir: Arc<PathBuf>,
     login_limiter: Arc<auth::LoginLimiter>,
 }
 
 impl AppState {
-    pub fn new(db: PgPool, web_origin: String, upload_dir: PathBuf) -> Self {
+    pub fn new(db: PgPool, web_origin: String, upload_dir: PathBuf, backup_dir: PathBuf) -> Self {
         Self {
             db,
             web_origin: web_origin.into(),
             upload_dir: upload_dir.into(),
+            backup_dir: backup_dir.into(),
             login_limiter: Arc::default(),
         }
     }
@@ -52,6 +56,9 @@ pub fn router(state: AppState) -> Router {
             "/api/users",
             get(people::list_users).post(people::create_user),
         )
+        .route("/api/users/{id}", put(people::update_user))
+        .route("/api/users/{id}/password", put(people::reset_user_password))
+        .route("/api/backup", get(backup::status))
         .route("/api/catalog", get(catalog::catalog))
         .route("/api/categories", get(catalog::list_categories))
         .route(
@@ -109,8 +116,10 @@ pub fn router(state: AppState) -> Router {
             get(purchases::list).post(purchases::create),
         )
         .route("/api/purchases/{id}", get(purchases::show))
-        .route("/api/sales", post(sales::checkout))
+        .route("/api/sales", get(returns::list).post(sales::checkout))
         .route("/api/sales/{id}", get(sales::show))
+        .route("/api/sales/{id}/cancel", post(returns::cancel))
+        .route("/api/sales/{id}/returns", post(returns::create))
         .route("/api/dashboard", get(reports::dashboard))
         .route("/api/reports/sales", get(reports::sales))
         .route("/api/reports/profit-loss", get(reports::profit_loss))

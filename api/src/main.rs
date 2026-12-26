@@ -42,6 +42,10 @@ async fn main() -> Result<(), BoxError> {
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../storage/app/public"),
         PathBuf::from,
     );
+    let backup_dir = env::var_os("BACKUP_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../storage/app/private/cadangan"),
+        PathBuf::from,
+    );
     let web_origin = env::var("WEB_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".into());
     let port: u16 = env::var("API_PORT")
         .unwrap_or_else(|_| "8081".into())
@@ -49,11 +53,14 @@ async fn main() -> Result<(), BoxError> {
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tracing::info!("API berjalan di http://{}", listener.local_addr()?);
-    axum::serve(listener, router(AppState::new(db, web_origin, upload_dir)))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        router(AppState::new(db, web_origin, upload_dir, backup_dir)),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
     Ok(())
 }
 

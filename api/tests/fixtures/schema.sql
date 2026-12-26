@@ -1,19 +1,5 @@
 -- Dibuat dari migration Laravel (pg_dump --schema-only). Perbarui setiap kali skema berubah.
 
-CREATE SCHEMA _sqlx_test;
-
-CREATE SEQUENCE _sqlx_test.database_ids
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-CREATE TABLE _sqlx_test.databases (
-    db_name text NOT NULL,
-    test_path text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE public.api_sessions (
     token_hash character varying(64) NOT NULL,
@@ -299,6 +285,71 @@ CREATE SEQUENCE public.sale_items_id_seq
 
 ALTER SEQUENCE public.sale_items_id_seq OWNED BY public.sale_items.id;
 
+CREATE TABLE public.sale_return_batches (
+    id bigint NOT NULL,
+    sale_return_item_id bigint NOT NULL,
+    sale_item_batch_id bigint NOT NULL,
+    quantity integer NOT NULL,
+    CONSTRAINT sale_return_batches_quantity_check CHECK ((quantity > 0))
+);
+
+CREATE SEQUENCE public.sale_return_batches_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.sale_return_batches_id_seq OWNED BY public.sale_return_batches.id;
+
+CREATE TABLE public.sale_return_items (
+    id bigint NOT NULL,
+    sale_return_id bigint NOT NULL,
+    sale_item_id bigint NOT NULL,
+    quantity integer NOT NULL,
+    restocked boolean NOT NULL,
+    subtotal numeric(15,2) NOT NULL,
+    cogs numeric(15,2) NOT NULL,
+    CONSTRAINT sale_return_items_quantity_check CHECK ((quantity > 0))
+);
+
+CREATE SEQUENCE public.sale_return_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.sale_return_items_id_seq OWNED BY public.sale_return_items.id;
+
+CREATE TABLE public.sale_returns (
+    id bigint NOT NULL,
+    sale_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    date timestamp(0) without time zone NOT NULL,
+    reason character varying(500) NOT NULL,
+    refund_method character varying(20) NOT NULL,
+    subtotal numeric(15,2) NOT NULL,
+    discount_amount numeric(15,2) NOT NULL,
+    tax_amount numeric(15,2) NOT NULL,
+    total numeric(15,2) NOT NULL,
+    total_cogs numeric(15,2) NOT NULL,
+    gross_profit numeric(15,2) NOT NULL,
+    request_key uuid NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT sale_returns_refund_method_check CHECK (((refund_method)::text = ANY ((ARRAY['cash'::character varying, 'qris'::character varying, 'debit'::character varying])::text[])))
+);
+
+CREATE SEQUENCE public.sale_returns_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.sale_returns_id_seq OWNED BY public.sale_returns.id;
+
 CREATE TABLE public.sales (
     id bigint NOT NULL,
     invoice_number character varying(255) NOT NULL,
@@ -322,6 +373,9 @@ CREATE TABLE public.sales (
     updated_at timestamp(0) without time zone,
     deleted_at timestamp(0) without time zone,
     checkout_key uuid,
+    cancelled_at timestamp(0) without time zone,
+    cancelled_by bigint,
+    cancel_reason character varying(500),
     CONSTRAINT sales_payment_method_check CHECK (((payment_method)::text = ANY ((ARRAY['cash'::character varying, 'qris'::character varying, 'debit'::character varying])::text[]))),
     CONSTRAINT sales_status_check CHECK (((status)::text = ANY ((ARRAY['completed'::character varying, 'cancelled'::character varying])::text[])))
 );
@@ -393,7 +447,13 @@ CREATE TABLE public.users (
     password character varying(255) NOT NULL,
     remember_token character varying(100),
     created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
+    updated_at timestamp(0) without time zone,
+    role character varying(20) DEFAULT 'kasir'::character varying NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    can_manage_stock boolean DEFAULT false NOT NULL,
+    can_view_reports boolean DEFAULT false NOT NULL,
+    can_refund boolean DEFAULT false NOT NULL,
+    CONSTRAINT users_role_check CHECK (((role)::text = ANY ((ARRAY['pemilik'::character varying, 'kasir'::character varying])::text[])))
 );
 
 CREATE SEQUENCE public.users_id_seq
@@ -452,6 +512,12 @@ ALTER TABLE ONLY public.sale_item_batches ALTER COLUMN id SET DEFAULT nextval('p
 
 ALTER TABLE ONLY public.sale_items ALTER COLUMN id SET DEFAULT nextval('public.sale_items_id_seq'::regclass);
 
+ALTER TABLE ONLY public.sale_return_batches ALTER COLUMN id SET DEFAULT nextval('public.sale_return_batches_id_seq'::regclass);
+
+ALTER TABLE ONLY public.sale_return_items ALTER COLUMN id SET DEFAULT nextval('public.sale_return_items_id_seq'::regclass);
+
+ALTER TABLE ONLY public.sale_returns ALTER COLUMN id SET DEFAULT nextval('public.sale_returns_id_seq'::regclass);
+
 ALTER TABLE ONLY public.sales ALTER COLUMN id SET DEFAULT nextval('public.sales_id_seq'::regclass);
 
 ALTER TABLE ONLY public.services ALTER COLUMN id SET DEFAULT nextval('public.services_id_seq'::regclass);
@@ -461,9 +527,6 @@ ALTER TABLE ONLY public.suppliers ALTER COLUMN id SET DEFAULT nextval('public.su
 ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
 
 ALTER TABLE ONLY public.vehicles ALTER COLUMN id SET DEFAULT nextval('public.vehicles_id_seq'::regclass);
-
-ALTER TABLE ONLY _sqlx_test.databases
-    ADD CONSTRAINT databases_pkey PRIMARY KEY (db_name);
 
 ALTER TABLE ONLY public.api_sessions
     ADD CONSTRAINT api_sessions_pkey PRIMARY KEY (token_hash);
@@ -531,6 +594,18 @@ ALTER TABLE ONLY public.sale_item_batches
 ALTER TABLE ONLY public.sale_items
     ADD CONSTRAINT sale_items_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.sale_return_batches
+    ADD CONSTRAINT sale_return_batches_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_request_key_unique UNIQUE (request_key);
+
 ALTER TABLE ONLY public.sales
     ADD CONSTRAINT sales_checkout_key_unique UNIQUE (checkout_key);
 
@@ -560,8 +635,6 @@ ALTER TABLE ONLY public.vehicles
 
 ALTER TABLE ONLY public.vehicles
     ADD CONSTRAINT vehicles_plate_number_unique UNIQUE (plate_number);
-
-CREATE INDEX databases_created_at ON _sqlx_test.databases USING btree (created_at);
 
 CREATE INDEX api_sessions_expires_at_index ON public.api_sessions USING btree (expires_at);
 
@@ -596,6 +669,18 @@ CREATE INDEX sale_item_batches_sale_item_id_index ON public.sale_item_batches US
 CREATE INDEX sale_items_product_id_item_type_index ON public.sale_items USING btree (product_id, item_type);
 
 CREATE INDEX sale_items_sale_id_index ON public.sale_items USING btree (sale_id);
+
+CREATE INDEX sale_return_batches_sale_item_batch_id_index ON public.sale_return_batches USING btree (sale_item_batch_id);
+
+CREATE INDEX sale_return_batches_sale_return_item_id_index ON public.sale_return_batches USING btree (sale_return_item_id);
+
+CREATE INDEX sale_return_items_sale_item_id_index ON public.sale_return_items USING btree (sale_item_id);
+
+CREATE INDEX sale_return_items_sale_return_id_index ON public.sale_return_items USING btree (sale_return_id);
+
+CREATE INDEX sale_returns_date_index ON public.sale_returns USING btree (date);
+
+CREATE INDEX sale_returns_sale_id_index ON public.sale_returns USING btree (sale_id);
 
 CREATE INDEX sales_customer_id_index ON public.sales USING btree (customer_id);
 
@@ -652,6 +737,27 @@ ALTER TABLE ONLY public.sale_items
 
 ALTER TABLE ONLY public.sale_items
     ADD CONSTRAINT sale_items_service_id_foreign FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.sale_return_batches
+    ADD CONSTRAINT sale_return_batches_sale_item_batch_id_foreign FOREIGN KEY (sale_item_batch_id) REFERENCES public.sale_item_batches(id);
+
+ALTER TABLE ONLY public.sale_return_batches
+    ADD CONSTRAINT sale_return_batches_sale_return_item_id_foreign FOREIGN KEY (sale_return_item_id) REFERENCES public.sale_return_items(id);
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_sale_item_id_foreign FOREIGN KEY (sale_item_id) REFERENCES public.sale_items(id);
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_sale_return_id_foreign FOREIGN KEY (sale_return_id) REFERENCES public.sale_returns(id);
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_sale_id_foreign FOREIGN KEY (sale_id) REFERENCES public.sales(id);
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_cancelled_by_foreign FOREIGN KEY (cancelled_by) REFERENCES public.users(id);
 
 ALTER TABLE ONLY public.sales
     ADD CONSTRAINT sales_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE SET NULL;

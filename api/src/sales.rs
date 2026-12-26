@@ -10,7 +10,7 @@ use axum::{
 use chrono::NaiveDateTime;
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, PgConnection};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -35,8 +35,9 @@ pub struct Sale {
     tax_percentage: Decimal,
     tax_amount: Decimal,
     total: Decimal,
-    total_cogs: Decimal,
-    gross_profit: Decimal,
+    /// Modal dan laba hanya untuk pengguna yang boleh melihat laporan.
+    total_cogs: Option<Decimal>,
+    gross_profit: Option<Decimal>,
     amount_paid: Decimal,
     change_amount: Decimal,
     notes: Option<String>,
@@ -44,6 +45,9 @@ pub struct Sale {
     customer: Option<String>,
     customer_phone: Option<String>,
     vehicle: Option<String>,
+    cancelled_at: Option<NaiveDateTime>,
+    cancelled_by: Option<String>,
+    cancel_reason: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]
@@ -55,7 +59,30 @@ struct SaleItem {
     quantity: i32,
     unit_price: Decimal,
     subtotal: Decimal,
-    cogs: Decimal,
+    cogs: Option<Decimal>,
+    returned: i64,
+}
+
+#[derive(Serialize, FromRow)]
+struct SaleReturn {
+    id: i64,
+    date: NaiveDateTime,
+    user: String,
+    reason: String,
+    refund_method: String,
+    total: Decimal,
+    #[sqlx(skip)]
+    items: Vec<SaleReturnItem>,
+}
+
+#[derive(Serialize, FromRow)]
+struct SaleReturnItem {
+    #[serde(skip)]
+    sale_return_id: i64,
+    item_name: String,
+    quantity: i32,
+    /// Barang rusak tidak kembali ke stok; jasa selalu kosong.
+    restocked: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -63,36 +90,82 @@ pub struct SaleDetail {
     #[serde(flatten)]
     sale: Sale,
     items: Vec<SaleItem>,
+    returns: Vec<SaleReturn>,
+    can_cancel: bool,
+    can_return: bool,
 }
 
 pub async fn show(
-    _: CurrentUser,
+    user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<SaleDetail>, ApiError> {
-    let sale = sqlx::query_as(
+    let sale: Sale = sqlx::query_as(
         "SELECT s.id, s.invoice_number, s.date, s.status, s.payment_method, s.subtotal, s.discount_amount,
-                s.tax_percentage, s.tax_amount, s.total, s.total_cogs, s.gross_profit, s.amount_paid,
-                s.change_amount, s.notes, u.name AS cashier, c.name AS customer, c.phone AS customer_phone,
-                v.plate_number AS vehicle
+                s.tax_percentage, s.tax_amount, s.total,
+                CASE WHEN $2 THEN s.total_cogs END AS total_cogs,
+                CASE WHEN $2 THEN s.gross_profit END AS gross_profit, s.amount_paid, s.change_amount, s.notes, u.name AS cashier, c.name AS customer, c.phone AS customer_phone,
+                v.plate_number AS vehicle, s.cancelled_at, x.name AS cancelled_by, s.cancel_reason
          FROM sales s JOIN users u ON u.id = s.user_id
+         LEFT JOIN users x ON x.id = s.cancelled_by
          LEFT JOIN customers c ON c.id = s.customer_id
          LEFT JOIN vehicles v ON v.id = s.vehicle_id
          WHERE s.id = $1 AND s.deleted_at IS NULL",
     )
     .bind(id)
+    .bind(user.can_view_reports)
     .fetch_optional(&state.db)
     .await?
     .ok_or(ApiError::NotFound)?;
-    let items = sqlx::query_as(
-        "SELECT i.id, i.item_type, i.item_name, p.unit, i.quantity, i.unit_price, i.subtotal, i.cogs
+    let items: Vec<SaleItem> = sqlx::query_as(
+        "SELECT i.id, i.item_type, i.item_name, p.unit, i.quantity, i.unit_price, i.subtotal,
+                CASE WHEN $2 THEN i.cogs END AS cogs,
+                (SELECT coalesce(sum(r.quantity), 0) FROM sale_return_items r WHERE r.sale_item_id = i.id) AS returned
          FROM sale_items i LEFT JOIN products p ON p.id = i.product_id
          WHERE i.sale_id = $1 ORDER BY i.item_type, i.id",
     )
     .bind(id)
+    .bind(user.can_view_reports)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(SaleDetail { sale, items }))
+    let returns = load_returns(&state.db, id).await?;
+
+    let correctable = user.can_refund && sale.status == "completed";
+    Ok(Json(SaleDetail {
+        can_cancel: correctable && returns.is_empty() && sale.date.date() == now_local().date(),
+        can_return: correctable
+            && items
+                .iter()
+                .any(|item| item.returned < i64::from(item.quantity)),
+        sale,
+        items,
+        returns,
+    }))
+}
+
+async fn load_returns(db: &PgPool, sale_id: i64) -> Result<Vec<SaleReturn>, ApiError> {
+    let mut returns: Vec<SaleReturn> = sqlx::query_as(
+        r#"SELECT r.id, r.date, u.name AS "user", r.reason, r.refund_method, r.total
+           FROM sale_returns r JOIN users u ON u.id = r.user_id WHERE r.sale_id = $1 ORDER BY r.id"#,
+    )
+    .bind(sale_id)
+    .fetch_all(db)
+    .await?;
+    let items: Vec<SaleReturnItem> = sqlx::query_as(
+        "SELECT ri.sale_return_id, i.item_name, ri.quantity,
+                CASE WHEN i.item_type = 'product' THEN ri.restocked END AS restocked
+         FROM sale_return_items ri JOIN sale_items i ON i.id = ri.sale_item_id
+         WHERE i.sale_id = $1 ORDER BY ri.id",
+    )
+    .bind(sale_id)
+    .fetch_all(db)
+    .await?;
+    for item in items {
+        if let Some(parent) = returns.iter_mut().find(|r| r.id == item.sale_return_id) {
+            parent.items.push(item);
+        }
+    }
+    Ok(returns)
 }
 
 // ---------------------------------------------------------------- Checkout

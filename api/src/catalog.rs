@@ -14,7 +14,7 @@ use sqlx::{FromRow, PgConnection};
 
 use crate::{
     AppState,
-    auth::CurrentUser,
+    auth::{CurrentUser, StockManager},
     common::{
         Body, Created, ListQuery, PAGE_SIZE, Page, like_pattern, money, optional, page_number,
         quantity, required,
@@ -43,7 +43,8 @@ pub struct CatalogProduct {
     code: String,
     name: String,
     unit: String,
-    purchase_price: Decimal,
+    /// Hanya untuk pengguna yang mengelola stok.
+    purchase_price: Option<Decimal>,
     selling_price: Decimal,
     stock: i32,
     barcodes: Vec<String>,
@@ -71,10 +72,12 @@ pub async fn catalog(
     State(state): State<AppState>,
 ) -> Result<Json<Catalog>, ApiError> {
     let products = sqlx::query_as(
-        "SELECT p.id, p.category_id, p.code, p.name, p.unit, p.purchase_price, p.selling_price, p.stock,
+        "SELECT p.id, p.category_id, p.code, p.name, p.unit,
+                CASE WHEN $1 THEN p.purchase_price END AS purchase_price, p.selling_price, p.stock,
                 array(SELECT b.barcode::text FROM product_barcodes b WHERE b.product_id = p.id ORDER BY b.id) AS barcodes
          FROM products p WHERE p.is_active AND p.deleted_at IS NULL ORDER BY p.name, p.id",
     )
+    .bind(user.can_manage_stock)
     .fetch_all(&state.db)
     .await?;
     let services = sqlx::query_as(
@@ -182,7 +185,7 @@ fn clean_barcodes(codes: &[String]) -> Result<Vec<String>, ApiError> {
 }
 
 pub async fn list_products(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Query(filter): Query<ProductFilter>,
 ) -> Result<Json<Page<ProductRow>>, ApiError> {
@@ -222,7 +225,7 @@ pub async fn list_products(
 }
 
 pub async fn show_product(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<ProductDetail>, ApiError> {
@@ -246,7 +249,7 @@ pub async fn show_product(
 }
 
 pub async fn create_product(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Body(input): Body<ProductInput>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
@@ -281,7 +284,7 @@ pub async fn create_product(
 }
 
 pub async fn update_product(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Body(input): Body<ProductInput>,
@@ -320,7 +323,7 @@ pub async fn update_product(
 }
 
 pub async fn delete_product(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
@@ -353,7 +356,7 @@ pub struct BarcodeInput {
 }
 
 pub async fn add_barcodes(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Body(input): Body<BarcodeInput>,
@@ -440,7 +443,7 @@ pub struct StockResult {
 
 /// Tambah stok atau samakan dengan hasil hitung fisik. Stok dan batch selalu berubah bersama.
 pub async fn adjust_stock(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Body(input): Body<StockInput>,
@@ -527,7 +530,7 @@ async fn insert_batch(
 // ---------------------------------------------------------------- Foto produk
 
 pub async fn upload_image(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     bytes: Bytes,
@@ -559,7 +562,7 @@ pub async fn upload_image(
 }
 
 pub async fn delete_image(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
@@ -667,7 +670,7 @@ impl ServiceInput {
 }
 
 pub async fn list_services(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Page<ServiceRow>>, ApiError> {
@@ -691,7 +694,7 @@ pub async fn list_services(
 }
 
 pub async fn create_service(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Body(input): Body<ServiceInput>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
@@ -711,7 +714,7 @@ pub async fn create_service(
 }
 
 pub async fn update_service(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Body(input): Body<ServiceInput>,
@@ -733,7 +736,7 @@ pub async fn update_service(
 }
 
 pub async fn delete_service(
-    _: CurrentUser,
+    _: StockManager,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
