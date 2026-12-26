@@ -34,7 +34,7 @@ export default async function CustomersPage(props: PageProps<"/pelanggan">) {
           {
             title: "Nama",
             cell: (customer) => (
-              <Link href={`/pelanggan/${customer.id}`} className="font-medium text-blue-700 hover:underline">
+              <Link href={`/pelanggan/${customer.id}`} className="font-medium text-beam hover:underline">
                 {customer.name}
               </Link>
             ),

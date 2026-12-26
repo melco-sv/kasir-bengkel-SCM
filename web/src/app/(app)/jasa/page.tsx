@@ -35,7 +35,7 @@ export default async function ServicesPage(props: PageProps<"/jasa">) {
             cell: (service) => (
               <>
                 <span className="font-medium">{service.name}</span>
-                {service.description && <span className="block text-gray-600">{service.description}</span>}
+                {service.description && <span className="block text-muted">{service.description}</span>}
               </>
             ),
           },

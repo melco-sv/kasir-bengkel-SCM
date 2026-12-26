@@ -31,12 +31,12 @@ export function PriceDialog({
       >
         <dl className="grid grid-cols-2 gap-3 text-sm">
           <div>
-            <dt className="text-gray-600">Harga normal</dt>
+            <dt className="text-muted">Harga normal</dt>
             <dd className="text-base font-semibold">{rupiah(line.normalPrice)}</dd>
           </div>
           {line.cost !== null && (
             <div>
-              <dt className="text-gray-600">Harga beli</dt>
+              <dt className="text-muted">Harga beli</dt>
               <dd className="text-base font-semibold">{rupiah(line.cost)}</dd>
             </div>
           )}
@@ -59,7 +59,7 @@ export function PriceDialog({
           </div>
         )}
         {cost > 0 && value >= cost && (
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-muted">
             Untung {rupiah(value - cost)} per {line.unit}, atau {Math.round(((value - cost) / cost) * 100)}% dari harga beli.
           </p>
         )}

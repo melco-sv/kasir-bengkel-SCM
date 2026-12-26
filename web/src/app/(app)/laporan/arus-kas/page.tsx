@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PeriodBars } from "@/components/chart";
 import { Alert, Badge, FilterBar, Labeled, PageHeader, Stat, Stats, Table } from "@/components/ui";
-import { apiWithFilter, one } from "@/lib/api";
+import { apiWithFilter, currentUser, one } from "@/lib/api";
 import { date, paymentLabels, rupiah } from "@/lib/format";
 import type { Cashflow } from "@/lib/types";
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Arus kas" };
 export default async function CashflowPage(props: PageProps<"/laporan/arus-kas">) {
   const query = await props.searchParams;
   const filter = { start_date: one(query.start_date), end_date: one(query.end_date) };
-  const { data, error } = await apiWithFilter<Cashflow>("/reports/cashflow", filter);
+  const [{ data, error }, user] = await Promise.all([apiWithFilter<Cashflow>("/reports/cashflow", filter), currentUser()]);
   const start = data?.start_date ?? filter.start_date;
   const end = data?.end_date ?? filter.end_date;
 
@@ -31,7 +31,7 @@ export default async function CashflowPage(props: PageProps<"/laporan/arus-kas">
         <>
           <Stats>
             <Stat label="Uang masuk" value={rupiah(data.summary.cash_in)} note="Penjualan" />
-            <Stat label="Uang keluar" value={rupiah(data.summary.cash_out)} note="Pembelian stok" />
+            <Stat label="Uang keluar" value={rupiah(data.summary.cash_out)} note={Number(data.summary.refunded) > 0 ? `Pembelian stok dan retur ${rupiah(data.summary.refunded)}` : "Pembelian stok"} />
             <Stat label="Selisih" value={rupiah(data.summary.net)} />
           </Stats>
           {data.chart.length > 0 && (
@@ -46,25 +46,28 @@ export default async function CashflowPage(props: PageProps<"/laporan/arus-kas">
           )}
           <Table
             rows={data.transactions}
-            rowKey={(row) => `${row.direction}-${row.id}`}
+            rowKey={(row) => `${row.kind}-${row.id}`}
             empty="Tidak ada transaksi pada periode ini."
             columns={[
               { title: "Tanggal", cell: (row) => <span className="whitespace-nowrap">{date(row.date)}</span> },
               {
                 title: "Jenis",
                 cell: (row) =>
-                  row.direction === "in" ? <Badge tone="blue">Masuk</Badge> : <Badge>Keluar</Badge>,
+                  row.kind === "sale" ? <Badge tone="green">Masuk</Badge> : <Badge>{row.kind === "return" ? "Retur" : "Keluar"}</Badge>,
               },
               {
                 title: "Nomor",
-                cell: (row) => (
-                  <Link
-                    href={row.direction === "in" ? `/struk/${row.id}` : `/pembelian/${row.id}`}
-                    className="font-medium whitespace-nowrap text-blue-700 hover:underline"
-                  >
-                    {row.reference}
-                  </Link>
-                ),
+                cell: (row) =>
+                  row.kind === "purchase" && !user.can_manage_stock ? (
+                    row.reference
+                  ) : (
+                    <Link
+                      href={row.kind === "purchase" ? `/pembelian/${row.link_id}` : `/struk/${row.link_id}`}
+                      className="font-medium whitespace-nowrap text-beam hover:underline"
+                    >
+                      {row.reference}
+                    </Link>
+                  ),
               },
               { title: "Pelanggan / supplier", cell: (row) => row.party ?? "Umum" },
               {
@@ -74,7 +77,7 @@ export default async function CashflowPage(props: PageProps<"/laporan/arus-kas">
               {
                 title: "Jumlah",
                 align: "right",
-                cell: (row) => rupiah(row.direction === "in" ? row.amount : -Number(row.amount)),
+                cell: (row) => rupiah(row.kind === "sale" ? row.amount : -Number(row.amount)),
               },
             ]}
           />

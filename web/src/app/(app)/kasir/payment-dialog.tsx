@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/dialog";
+import { WheelSpinner } from "@/components/icons";
 import { amount, MoneyInput } from "@/components/money-input";
+import { Rolling } from "@/components/rolling";
 import { Alert, Labeled } from "@/components/ui";
 import { removeCart } from "@/lib/carts";
 import { number, paymentLabels, rupiah } from "@/lib/format";
@@ -73,16 +75,16 @@ export function PaymentDialog({
           if (!pending) void pay();
         }}
       >
-        <div className="rounded-xl bg-gray-50 p-4 text-center">
-          <p className="text-sm text-gray-600">
+        <div className="rounded-xl border border-line bg-ground p-4 text-center">
+          <p className="text-sm text-muted">
             Total {number(lines.reduce((sum, line) => sum + line.quantity, 0))} barang dan jasa
           </p>
-          <p className="text-3xl font-bold">{rupiah(fromCents(total))}</p>
+          <p className="text-4xl font-bold tracking-tight [font-stretch:110%]">{rupiah(fromCents(total))}</p>
         </div>
         <fieldset className="grid grid-cols-3 gap-2">
           <legend className="sr-only">Cara bayar</legend>
           {Object.entries(paymentLabels).map(([value, label]) => (
-            <label key={value} className="btn btn-secondary has-checked:border-blue-600 has-checked:bg-blue-50 has-checked:text-blue-700">
+            <label key={value} className="btn btn-secondary has-checked:border-lamp has-checked:bg-lamp/15 has-checked:text-lamp">
               <input type="radio" name="method" className="sr-only" checked={method === value} onChange={() => setMethod(value)} />
               {label}
             </label>
@@ -101,15 +103,16 @@ export function PaymentDialog({
               ))}
             </div>
             {paid !== "" && (
-              <p className={`flex justify-between text-lg font-semibold ${change < 0 ? "text-red-700" : ""}`}>
+              <p className={`notice-in flex items-baseline justify-between text-xl font-semibold ${change < 0 ? "text-oil" : "text-go"}`}>
                 <span>{change < 0 ? "Kurang" : "Kembalian"}</span>
-                <span>{rupiah(fromCents(Math.abs(change)))}</span>
+                <Rolling value={rupiah(fromCents(Math.abs(change)))} className="text-2xl" />
               </p>
             )}
           </>
         )}
         {error && <Alert>{error}</Alert>}
-        <button className="btn btn-primary w-full text-base" disabled={pending || (isCash && (paid === "" || change < 0))}>
+        <button className="btn btn-primary min-h-13 w-full text-base" disabled={pending || (isCash && (paid === "" || change < 0))}>
+          {pending && <WheelSpinner />}
           {pending ? "Memproses…" : `Selesaikan pembayaran ${paymentLabels[method]}`}
         </button>
       </form>

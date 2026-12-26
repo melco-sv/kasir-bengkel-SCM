@@ -30,7 +30,7 @@ export default async function ProfitLossPage(props: PageProps<"/laporan/laba-rug
       {error && <Alert>{error}</Alert>}
       {data && (
         <section className="card max-w-2xl p-5">
-          <dl className="divide-y divide-gray-100 tabular-nums">
+          <dl className="divide-y divide-line tabular-nums">
             <Row label="Penjualan produk" value={rupiah(data.breakdown.product_revenue)} />
             <Row label="Penjualan jasa" value={rupiah(data.breakdown.service_revenue)} />
             <Row label="Penjualan kotor" value={rupiah(data.summary.gross_sales)} strong />
@@ -38,9 +38,12 @@ export default async function ProfitLossPage(props: PageProps<"/laporan/laba-rug
             <Row label="Modal barang terjual (HPP)" value={rupiah(-Number(data.summary.cogs))} />
             <Row label="Laba kotor" value={rupiah(data.summary.gross_profit)} strong />
           </dl>
-          <p className="mt-4 text-sm text-gray-600">
+          <p className="mt-4 text-sm text-muted">
             Dari {number(data.summary.transactions)} transaksi. Pajak yang ditagih {rupiah(data.summary.tax)}, tidak
-            dihitung sebagai laba. Uang yang diterima {rupiah(data.summary.net_sales)}. Biaya lain seperti listrik dan
+            dihitung sebagai laba. Uang yang diterima {rupiah(data.summary.net_sales)}.{" "}
+            {Number(data.summary.refunded) > 0 &&
+              `Semua angka sudah dikurangi retur ${rupiah(data.summary.refunded)}. `}
+            Biaya lain seperti listrik dan
             gaji belum dicatat di sistem ini.
           </p>
         </section>

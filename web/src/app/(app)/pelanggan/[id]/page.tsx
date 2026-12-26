@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DeleteButton } from "@/components/delete-button";
 import { FormDialog } from "@/components/form-dialog";
+import { SaleStatus } from "@/components/sale-status";
 import { PageHeader, Table } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, currentUser } from "@/lib/api";
 import { dateTime, rupiah } from "@/lib/format";
 import type { CustomerDetail } from "@/lib/types";
 import { customerFields, vehicleFields } from "../fields";
@@ -12,7 +13,11 @@ export const metadata: Metadata = { title: "Rincian pelanggan" };
 
 export default async function CustomerPage(props: PageProps<"/pelanggan/[id]">) {
   const { id } = await props.params;
-  const customer = await api<CustomerDetail>(`/customers/${encodeURIComponent(id)}`);
+  const [customer, user] = await Promise.all([
+    api<CustomerDetail>(`/customers/${encodeURIComponent(id)}`),
+    currentUser(),
+  ]);
+  const isOwner = user.role === "pemilik";
 
   return (
     <>
@@ -28,7 +33,7 @@ export default async function CustomerPage(props: PageProps<"/pelanggan/[id]">) 
           path={`/customers/${customer.id}`}
           values={{ name: customer.name, phone: customer.phone, address: customer.address }}
         />
-        <DeleteButton name={customer.name} path={`/customers/${customer.id}`} goTo="/pelanggan" />
+        {isOwner && <DeleteButton name={customer.name} path={`/customers/${customer.id}`} goTo="/pelanggan" />}
       </PageHeader>
 
       <section className="mb-8">
@@ -69,7 +74,7 @@ export default async function CustomerPage(props: PageProps<"/pelanggan/[id]">) 
                     path={`/vehicles/${vehicle.id}`}
                     values={vehicle}
                   />
-                  <DeleteButton name={vehicle.plate_number} path={`/vehicles/${vehicle.id}`} />
+                  {isOwner && <DeleteButton name={vehicle.plate_number} path={`/vehicles/${vehicle.id}`} />}
                 </>
               ),
             },
@@ -85,12 +90,13 @@ export default async function CustomerPage(props: PageProps<"/pelanggan/[id]">) 
           {
             title: "Invoice",
             cell: (sale) => (
-              <Link href={`/struk/${sale.id}`} className="font-medium text-blue-700 hover:underline">
+              <Link href={`/struk/${sale.id}`} className="font-medium text-beam hover:underline">
                 {sale.invoice_number}
               </Link>
             ),
           },
           { title: "Waktu", cell: (sale) => dateTime(sale.date) },
+          { title: "Status", cell: (sale) => <SaleStatus status={sale.status} refunded={sale.refunded} /> },
           { title: "Total", align: "right", cell: (sale) => rupiah(sale.total) },
         ]}
       />

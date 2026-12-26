@@ -30,12 +30,12 @@ export function DeleteButton({ name, path, goTo }: { name: string; path: string;
 
   return (
     <>
-      <button type="button" className="btn text-red-700 hover:bg-red-50" onClick={() => setOpen(true)}>
+      <button type="button" className="btn text-oil hover:bg-oil/12" onClick={() => setOpen(true)}>
         Hapus
       </button>
       {open && (
         <Dialog title={`Hapus ${name}?`} onClose={() => setOpen(false)}>
-          <p className="mb-4 text-left text-gray-700">
+          <p className="mb-4 text-left text-soft">
             Data ini tidak akan muncul lagi di daftar. Riwayat transaksinya tetap tersimpan.
           </p>
           {error && <Alert>{error}</Alert>}

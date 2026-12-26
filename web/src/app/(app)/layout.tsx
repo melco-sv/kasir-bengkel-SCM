@@ -1,8 +1,6 @@
 import { Shell } from "@/components/shell";
-import { api } from "@/lib/api";
-import type { User } from "@/lib/types";
+import { currentUser } from "@/lib/api";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await api<User>("/me");
-  return <Shell userName={user.name}>{children}</Shell>;
+  return <Shell user={await currentUser()}>{children}</Shell>;
 }

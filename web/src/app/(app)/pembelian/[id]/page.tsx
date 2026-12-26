@@ -26,7 +26,7 @@ export default async function PurchasePage(props: PageProps<"/pembelian/[id]">) 
             cell: (item) => (
               <>
                 <span className="font-medium">{item.product}</span>
-                <span className="block text-gray-600">{item.code}</span>
+                <span className="block text-muted">{item.code}</span>
               </>
             ),
           },

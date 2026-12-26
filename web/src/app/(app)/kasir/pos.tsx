@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "@/components/icons";
+import { flyToTotal } from "@/components/fly";
+import { Icon, WheelSpinner } from "@/components/icons";
 import { amount, MoneyInput } from "@/components/money-input";
+import { Rolling } from "@/components/rolling";
 import { Alert, Labeled } from "@/components/ui";
 import { addCart, openCart, removeCart, updateCart, useCarts, type CartItem } from "@/lib/carts";
 import { number, rupiah } from "@/lib/format";
@@ -93,9 +95,11 @@ export function Pos({ catalog }: { catalog: Catalog }) {
   );
   const services = catalog.services.filter((service) => service.name.toLowerCase().includes(text.trim().toLowerCase()));
 
-  function add(type: CartItem["type"], id: number, name: string, stock: number | null) {
-    const inCart = cart.items.find((item) => item.type === type && item.id === id)?.quantity ?? 0;
-    if (stock !== null && inCart >= stock) {
+  const inCart = (type: CartItem["type"], id: number) =>
+    cart.items.find((item) => item.type === type && item.id === id)?.quantity ?? 0;
+
+  function add(type: CartItem["type"], id: number, name: string, stock: number | null, source: Element | null) {
+    if (stock !== null && inCart(type, id) >= stock) {
       setNotice(stock === 0 ? `Stok ${name} habis.` : `Stok ${name} hanya ${stock}.`);
       return;
     }
@@ -105,6 +109,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
         ? items.map((item) => (item.type === type && item.id === id ? { ...item, quantity: item.quantity + 1 } : item))
         : [...items, { type, id, quantity: 1, customPrice: null }],
     }));
+    if (source) flyToTotal(source);
   }
 
   function change(target: CartItem, values: Partial<CartItem>) {
@@ -122,7 +127,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
     if (!code) return;
     const product = findByCode(catalog.products, code) ?? (products.length === 1 ? products[0] : undefined);
     if (product) {
-      add("product", product.id, product.name, product.stock);
+      add("product", product.id, product.name, product.stock, search.current);
       setText("");
     } else if (products.length === 0 && services.length === 0) {
       setNotice(`Tidak ada produk dengan kode "${code}".`);
@@ -130,7 +135,12 @@ export function Pos({ catalog }: { catalog: Catalog }) {
     }
   }
 
-  if (!ready) return <p className="p-8 text-center text-gray-600">Menyiapkan kasir…</p>;
+  if (!ready) return (
+    <p className="flex items-center justify-center gap-3 p-8 text-muted">
+      <WheelSpinner />
+      Menyiapkan kasir…
+    </p>
+  );
 
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_21rem] lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -138,7 +148,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
         <h1 className="sr-only">Kasir</h1>
         <input
           ref={search}
-          className="field mb-3"
+          className="field mb-3 min-h-12 text-lg"
           type="search"
           value={text}
           autoComplete="off"
@@ -180,23 +190,33 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                   price={product.selling_price}
                   note={product.stock === 0 ? "Stok habis" : `Stok ${number(product.stock)} ${product.unit}`}
                   disabled={product.stock === 0}
-                  onClick={() => add("product", product.id, product.name, product.stock)}
+                  quantity={inCart("product", product.id)}
+                  onClick={(source) => add("product", product.id, product.name, product.stock, source)}
                 />
               </li>
             ))}
           {typeof tab !== "number" &&
             services.map((service) => (
               <li key={`s${service.id}`}>
-                <Tile name={service.name} price={service.price} note="Jasa" onClick={() => add("service", service.id, service.name, null)} />
+                <Tile
+                  name={service.name}
+                  price={service.price}
+                  note="Jasa"
+                  quantity={inCart("service", service.id)}
+                  onClick={(source) => add("service", service.id, service.name, null, source)}
+                />
               </li>
             ))}
         </ul>
         {(tab === "services" || products.length === 0) && (typeof tab === "number" || services.length === 0) && (
-          <p className="card p-8 text-center text-gray-600">Tidak ada yang cocok.</p>
+          <p className="card p-8 text-center text-muted">Tidak ada yang cocok.</p>
         )}
         <div className="sticky bottom-3 mt-4 md:hidden">
           <button type="button" className="btn btn-primary w-full shadow-lg" onClick={() => setShowCart(true)}>
-            Lihat keranjang ({number(count)}), {rupiah(fromCents(sum.total))}
+            Lihat keranjang ({number(count)})
+            <span data-cart-total className="ml-auto text-base">
+              <Rolling value={rupiah(fromCents(sum.total))} />
+            </span>
           </button>
         </div>
       </section>
@@ -205,7 +225,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
         aria-label="Keranjang"
         className={`card flex flex-col md:sticky md:top-18 md:max-h-[calc(100dvh-5.5rem)] xl:top-6 xl:max-h-[calc(100dvh-3rem)] ${showCart ? "" : "hidden md:flex"}`}
       >
-        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-200 p-2 [scrollbar-width:thin]">
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line p-2 [scrollbar-width:thin]">
           <button type="button" className="btn btn-ghost md:hidden" onClick={() => setShowCart(false)}>
             Kembali
           </button>
@@ -214,7 +234,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
               key={item.id}
               type="button"
               aria-pressed={item.id === cart.id}
-              className={`btn shrink-0 px-3 ${item.id === cart.id ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-100"}`}
+              className={`btn shrink-0 px-3 ${item.id === cart.id ? "bg-raised text-lamp" : "text-soft hover:bg-raised/60"}`}
               onClick={() => openCart(item.id)}
             >
               {item.customer?.name ?? `Keranjang ${index + 1}`}
@@ -226,7 +246,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-2 text-sm">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 text-sm">
           <span className="min-w-0 flex-1 truncate">
             {cart.customer ? (
               <>
@@ -234,7 +254,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                 {cart.vehicle && ` (${cart.vehicle.plate})`}
               </>
             ) : (
-              <span className="text-gray-600">Pelanggan umum</span>
+              <span className="text-muted">Pelanggan umum</span>
             )}
           </span>
           <button type="button" className="btn btn-ghost px-3" onClick={() => setDialog("customer")}>
@@ -242,10 +262,10 @@ export function Pos({ catalog }: { catalog: Catalog }) {
           </button>
         </div>
 
-        <ul className="min-h-24 flex-1 divide-y divide-gray-100 overflow-y-auto px-3 [scrollbar-width:thin]">
-          {cart.items.length === 0 && <li className="py-10 text-center text-gray-600">Pilih produk atau scan barcode.</li>}
+        <ul className="min-h-24 flex-1 divide-y divide-line overflow-y-auto px-3 [scrollbar-width:thin]">
+          {cart.items.length === 0 && <li className="py-10 text-center text-muted">Pilih produk atau scan barcode.</li>}
           {lines.map((line) => (
-            <li key={`${line.type}${line.id}`} className="py-3">
+            <li key={`${line.type}${line.id}`} className="line-in py-3">
               <div className="flex justify-between gap-3">
                 <span className="font-medium">{line.name}</span>
                 <span className="font-medium whitespace-nowrap tabular-nums">
@@ -255,7 +275,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
               <div className="mt-1 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  className="min-h-10 text-left text-sm text-blue-700 hover:underline"
+                  className="min-h-10 text-left text-sm text-beam hover:underline"
                   onClick={() => setDialog({ price: line })}
                 >
                   {rupiah(line.price)}
@@ -265,7 +285,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                 <span className="flex items-center">
                   <button
                     type="button"
-                    className="btn px-2.5 hover:bg-gray-100"
+                    className="btn px-2.5 hover:bg-raised"
                     onClick={() => (line.quantity > 1 ? change(line, { quantity: line.quantity - 1 }) : remove(line))}
                   >
                     <Icon name={line.quantity > 1 ? "minus" : "trash"} />
@@ -276,7 +296,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                   <QuantityInput label={`Jumlah ${line.name}`} value={line.quantity} onChange={(quantity) => change(line, { quantity })} />
                   <button
                     type="button"
-                    className="btn px-2.5 hover:bg-gray-100"
+                    className="btn px-2.5 hover:bg-raised"
                     disabled={line.stock !== null && line.quantity >= line.stock}
                     onClick={() => change(line, { quantity: line.quantity + 1 })}
                   >
@@ -286,12 +306,12 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                 </span>
               </div>
               {line.stock !== null && line.quantity > line.stock && (
-                <p className="text-sm text-red-700">Stok hanya {number(line.stock)}.</p>
+                <p className="text-sm text-oil">Stok hanya {number(line.stock)}.</p>
               )}
             </li>
           ))}
           {missing.map((item) => (
-            <li key={`${item.type}${item.id}`} className="flex items-center justify-between gap-3 py-3 text-sm text-red-700">
+            <li key={`${item.type}${item.id}`} className="flex items-center justify-between gap-3 py-3 text-sm text-oil">
               Barang ini sudah tidak dijual.
               <button type="button" className="btn btn-secondary" onClick={() => remove(item)}>
                 Hapus
@@ -300,7 +320,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
           ))}
         </ul>
 
-        <div className="space-y-3 border-t border-gray-200 p-3">
+        <div className="space-y-3 border-t border-line p-3">
           <div className="grid grid-cols-[1fr_6rem] gap-2">
             <Labeled label="Diskon">
               <MoneyInput placeholder="0" value={cart.discount} onChange={(discount) => updateCart(() => ({ discount }))} />
@@ -327,9 +347,11 @@ export function Pos({ catalog }: { catalog: Catalog }) {
                 <SumRow label="Pajak" value={sum.tax} />
               </>
             )}
-            <div className="flex justify-between text-xl font-bold">
-              <dt>Total</dt>
-              <dd>{rupiah(fromCents(sum.total))}</dd>
+            <div className="flex items-baseline justify-between gap-3 font-bold">
+              <dt className="text-xl">Total</dt>
+              <dd data-cart-total className="text-3xl tracking-tight [font-stretch:108%]">
+                <Rolling value={rupiah(fromCents(sum.total))} />
+              </dd>
             </div>
           </dl>
           {taxTooHigh && <Alert>Pajak maksimal 100%.</Alert>}
@@ -346,7 +368,7 @@ export function Pos({ catalog }: { catalog: Catalog }) {
             </button>
             <button
               type="button"
-              className="btn btn-primary flex-1 text-base"
+              className="btn btn-primary min-h-13 flex-1 text-lg"
               disabled={lines.length === 0 || missing.length > 0 || Boolean(short) || taxTooHigh}
               onClick={() => setDialog("payment")}
             >
@@ -397,31 +419,44 @@ function Tile({
   price,
   note,
   disabled,
+  quantity,
   onClick,
 }: {
   name: string;
   price: string;
   note: string;
   disabled?: boolean;
-  onClick: () => void;
+  /** Jumlah yang sudah ada di keranjang. */
+  quantity: number;
+  onClick: (source: Element) => void;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={onClick}
-      className="card flex h-full min-h-28 w-full flex-col items-start p-3 text-left hover:border-blue-600 active:bg-blue-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:hover:border-gray-200"
+      onClick={(event) => onClick(event.currentTarget)}
+      className={`tile card flex h-full min-h-30 w-full flex-col items-start p-3 text-left disabled:cursor-not-allowed disabled:bg-ground disabled:text-muted ${
+        quantity > 0 ? "border-lamp/60" : ""
+      }`}
     >
-      <span className="flex-1 font-medium">{name}</span>
-      <span className="mt-2 font-semibold">{rupiah(price)}</span>
-      <span className="text-sm text-gray-600">{note}</span>
+      <span className="flex w-full flex-1 items-start justify-between gap-2">
+        <span className="min-w-0 font-medium">{name}</span>
+        {quantity > 0 && (
+          <span key={quantity} className="count-in shrink-0 rounded bg-lamp px-1.5 text-sm font-bold text-lamp-ink tabular-nums">
+            {number(quantity)}
+            <span className="sr-only"> di keranjang</span>
+          </span>
+        )}
+      </span>
+      <span className="mt-2 text-lg font-semibold tabular-nums">{rupiah(price)}</span>
+      <span className="text-sm text-muted">{note}</span>
     </button>
   );
 }
 
 function SumRow({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex justify-between text-gray-700">
+    <div className="flex justify-between text-soft">
       <dt>{label}</dt>
       <dd>{rupiah(fromCents(value))}</dd>
     </div>

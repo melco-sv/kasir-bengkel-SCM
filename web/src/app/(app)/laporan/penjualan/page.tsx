@@ -46,7 +46,11 @@ export default async function SalesReportPage(props: PageProps<"/laporan/penjual
       {data && (
         <>
           <Stats>
-            <Stat label="Omzet" value={rupiah(data.summary.revenue)} />
+            <Stat
+              label="Omzet"
+              value={rupiah(data.summary.revenue)}
+              note={Number(data.summary.refunded) > 0 ? `Sudah dikurangi retur ${rupiah(data.summary.refunded)}` : undefined}
+            />
             <Stat label="Modal barang (HPP)" value={rupiah(data.summary.cogs)} />
             <Stat label="Laba kotor" value={rupiah(data.summary.gross_profit)} />
             <Stat label="Transaksi" value={number(data.summary.transactions)} />
@@ -59,7 +63,7 @@ export default async function SalesReportPage(props: PageProps<"/laporan/penjual
               {
                 title: "Invoice",
                 cell: (sale) => (
-                  <Link href={`/struk/${sale.id}`} className="font-medium whitespace-nowrap text-blue-700 hover:underline">
+                  <Link href={`/struk/${sale.id}`} className="font-medium whitespace-nowrap text-beam hover:underline">
                     {sale.invoice_number}
                   </Link>
                 ),
@@ -73,6 +77,31 @@ export default async function SalesReportPage(props: PageProps<"/laporan/penjual
             ]}
           />
           <Pagination page={data.sales} path={PATH} params={filter} />
+          {data.returns.length > 0 && (
+            <section className="mt-8">
+              <h2 className="mb-3 text-lg font-semibold">Retur pada periode ini</h2>
+              <Table
+                rows={data.returns}
+                empty=""
+                columns={[
+                  {
+                    title: "Invoice asal",
+                    cell: (item) => (
+                      <Link href={`/struk/${item.sale_id}`} className="font-medium whitespace-nowrap text-beam hover:underline">
+                        {item.invoice_number}
+                      </Link>
+                    ),
+                  },
+                  { title: "Waktu retur", cell: (item) => <span className="whitespace-nowrap">{dateTime(item.date)}</span> },
+                  { title: "Alasan", cell: (item) => item.reason },
+                  { title: "Diproses oleh", cell: (item) => item.user },
+                  { title: "Lewat", cell: (item) => paymentLabels[item.refund_method] ?? item.refund_method },
+                  { title: "Uang kembali", align: "right", cell: (item) => rupiah(-Number(item.total)) },
+                  { title: "Pengaruh ke laba", align: "right", cell: (item) => rupiah(-Number(item.gross_profit)) },
+                ]}
+              />
+            </section>
+          )}
         </>
       )}
     </>

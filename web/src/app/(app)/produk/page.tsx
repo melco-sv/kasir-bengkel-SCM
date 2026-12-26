@@ -56,10 +56,10 @@ export default async function ProductsPage(props: PageProps<"/produk">) {
             title: "Produk",
             cell: (product) => (
               <>
-                <Link href={`/produk/${product.id}`} className="font-medium text-blue-700 hover:underline">
+                <Link href={`/produk/${product.id}`} className="font-medium text-beam hover:underline">
                   {product.name}
                 </Link>
-                <span className="block text-gray-600">{product.code}</span>
+                <span className="block text-muted">{product.code}</span>
               </>
             ),
           },

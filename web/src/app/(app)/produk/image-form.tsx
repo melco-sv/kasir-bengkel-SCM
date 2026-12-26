@@ -38,10 +38,10 @@ export function ImageForm({ id, name, image }: { id: number; name: string; image
           alt={`Foto ${name}`}
           width={400}
           height={400}
-          className="aspect-square w-full rounded-xl bg-gray-100 object-contain"
+          className="aspect-square w-full rounded-xl bg-raised object-contain"
         />
       ) : (
-        <p className="grid aspect-video place-items-center rounded-xl bg-gray-100 text-sm text-gray-600">Belum ada foto</p>
+        <p className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted">Belum ada foto</p>
       )}
       <div className="flex flex-wrap gap-2">
         <label className="btn btn-secondary focus-within:outline-2 focus-within:outline-blue-600">
@@ -59,12 +59,12 @@ export function ImageForm({ id, name, image }: { id: number; name: string; image
           />
         </label>
         {image && (
-          <button type="button" className="btn text-red-700 hover:bg-red-50" disabled={pending} onClick={() => change(null)}>
+          <button type="button" className="btn text-oil hover:bg-oil/12" disabled={pending} onClick={() => change(null)}>
             Hapus foto
           </button>
         )}
       </div>
-      <p className="text-sm text-gray-600">JPG, PNG, atau WebP, maksimal 2 MB.</p>
+      <p className="text-sm text-muted">JPG, PNG, atau WebP, maksimal 2 MB.</p>
       {error && <Alert>{error}</Alert>}
     </section>
   );

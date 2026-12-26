@@ -1,6 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
+import type { User } from "./types";
 
 const API_URL = process.env.API_URL ?? "http://127.0.0.1:8081";
 
@@ -16,6 +18,7 @@ async function request(path: string, params: Params) {
     cache: "no-store",
   });
   if (response.status === 401) redirect("/login");
+  if (response.status === 403) redirect("/tanpa-izin");
   // 400: id atau nomor halaman di alamat bukan angka.
   if (response.status === 404 || response.status === 400) notFound();
   return response;
@@ -27,6 +30,9 @@ export async function api<T>(path: string, params: Params = {}): Promise<T> {
   if (!response.ok) throw new Error(`API ${path} menjawab ${response.status}`);
   return response.json();
 }
+
+/** Pengguna yang login, dibaca sekali per halaman. Izin sebenarnya selalu diperiksa API. */
+export const currentUser = cache(() => api<User>("/me"));
 
 /** Seperti `api`, tetapi filter yang ditolak API dikembalikan sebagai pesan untuk ditampilkan. */
 export async function apiWithFilter<T>(

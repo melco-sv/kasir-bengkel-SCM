@@ -48,7 +48,7 @@ export default async function StockReportPage(props: PageProps<"/laporan/stok">)
           {
             title: "Produk",
             cell: (item) => (
-              <Link href={`/produk/${item.id}`} className="font-medium text-blue-700 hover:underline">
+              <Link href={`/produk/${item.id}`} className="font-medium text-beam hover:underline">
                 {item.name}
               </Link>
             ),

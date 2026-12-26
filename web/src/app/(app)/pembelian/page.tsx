@@ -27,7 +27,7 @@ export default async function PurchasesPage(props: PageProps<"/pembelian">) {
           {
             title: "Invoice",
             cell: (purchase) => (
-              <Link href={`/pembelian/${purchase.id}`} className="font-medium text-blue-700 hover:underline">
+              <Link href={`/pembelian/${purchase.id}`} className="font-medium text-beam hover:underline">
                 {purchase.invoice_number}
               </Link>
             ),

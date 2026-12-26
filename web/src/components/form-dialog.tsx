@@ -4,13 +4,15 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { errorMessage, send } from "@/lib/send";
 import { Dialog } from "./dialog";
+import { WheelSpinner } from "./icons";
 import { amount, MoneyInput } from "./money-input";
 import { Alert, Labeled } from "./ui";
 
 export type Field = {
   name: string;
   label: string;
-  type?: "text" | "email" | "tel" | "password" | "textarea" | "money" | "number" | "checkbox";
+  type?: "text" | "email" | "tel" | "password" | "textarea" | "money" | "number" | "checkbox" | "select";
+  options?: { value: string; label: string }[];
   required?: boolean;
   maxLength?: number;
   autoComplete?: string;
@@ -27,6 +29,8 @@ export function FormDialog({
   method,
   path,
   values = {},
+  note,
+  submit: button = { label: "Simpan", pending: "Menyimpan…" },
   done,
 }: {
   title: string;
@@ -36,6 +40,9 @@ export function FormDialog({
   method: "POST" | "PUT";
   path: string;
   values?: Values;
+  /** Penjelasan di atas isian. */
+  note?: string;
+  submit?: { label: string; pending: string; danger?: boolean };
   done?: string;
 }) {
   const router = useRouter();
@@ -56,7 +63,7 @@ export function FormDialog({
     setOpen(true);
   }
 
-  async function submit(form: FormData) {
+  async function save(form: FormData) {
     const body = Object.fromEntries(
       fields.map((field) => {
         const text = String(form.get(field.name) ?? "");
@@ -91,10 +98,11 @@ export function FormDialog({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void submit(new FormData(event.currentTarget));
+              void save(new FormData(event.currentTarget));
             }}
             className="space-y-4 text-left"
           >
+            {note && <p className="font-normal text-soft">{note}</p>}
             {fields.map((field) => {
               const value = values[field.name];
               const common = {
@@ -113,7 +121,15 @@ export function FormDialog({
               }
               return (
                 <Labeled key={field.name} label={field.required ? field.label : `${field.label} (boleh kosong)`}>
-                  {field.type === "textarea" ? (
+                  {field.type === "select" ? (
+                    <select name={field.name} defaultValue={String(value ?? "")} className="field">
+                      {field.options?.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : field.type === "textarea" ? (
                     <textarea {...common} rows={3} defaultValue={String(value ?? "")} className="field" />
                   ) : field.type === "money" ? (
                     <MoneyInput
@@ -128,8 +144,9 @@ export function FormDialog({
               );
             })}
             {error && <Alert>{error}</Alert>}
-            <button className="btn btn-primary w-full" disabled={pending}>
-              {pending ? "Menyimpan…" : "Simpan"}
+            <button className={`btn w-full ${button.danger ? "btn-danger" : "btn-primary"}`} disabled={pending}>
+              {pending && <WheelSpinner />}
+              {pending ? button.pending : button.label}
             </button>
           </form>
         </Dialog>

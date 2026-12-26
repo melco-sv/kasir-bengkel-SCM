@@ -3,7 +3,25 @@ export type Money = string;
 
 export type Page<T> = { items: T[]; page: number; per_page: number; total: number };
 
-export type User = { id: number; name: string; email: string };
+export type User = {
+  id: number;
+  name: string;
+  email: string;
+  role: "pemilik" | "kasir";
+  is_active: boolean;
+  /** Izin yang berlaku; pemilik selalu punya semuanya. */
+  can_manage_stock: boolean;
+  can_view_reports: boolean;
+  can_refund: boolean;
+};
+
+export type BackupStatus = {
+  last_backup: string | null;
+  last_copy: string | null;
+  error: string | null;
+  backup_late: boolean;
+  copy_late: boolean;
+};
 
 export type Category = { id: number; name: string };
 
@@ -13,7 +31,8 @@ export type CatalogProduct = {
   code: string;
   name: string;
   unit: string;
-  purchase_price: Money;
+  /** Kosong bila pengguna tidak punya izin mengelola stok. */
+  purchase_price: Money | null;
   selling_price: Money;
   stock: number;
   barcodes: string[];
@@ -29,7 +48,8 @@ export type Service = {
 
 export type Catalog = { categories: Category[]; products: CatalogProduct[]; services: Service[] };
 
-export type Product = Omit<CatalogProduct, "barcodes"> & {
+export type Product = Omit<CatalogProduct, "barcodes" | "purchase_price"> & {
+  purchase_price: Money;
   category: string;
   minimum_stock: number;
   is_active: boolean;
@@ -59,7 +79,7 @@ export type Vehicle = {
 
 export type CustomerDetail = Customer & {
   vehicle_list: Vehicle[];
-  recent_sales: { id: number; invoice_number: string; date: string; total: Money; status: string }[];
+  recent_sales: { id: number; invoice_number: string; date: string; total: Money; status: string; refunded: Money }[];
 };
 
 export type Supplier = {
@@ -94,6 +114,19 @@ export type PurchaseDetail = Purchase & {
   }[];
 };
 
+export type SaleSummary = {
+  id: number;
+  invoice_number: string;
+  date: string;
+  customer: string | null;
+  vehicle: string | null;
+  cashier: string;
+  payment_method: string;
+  total: Money;
+  status: string;
+  refunded: Money;
+};
+
 export type SaleDetail = {
   id: number;
   invoice_number: string;
@@ -105,8 +138,8 @@ export type SaleDetail = {
   tax_percentage: Money;
   tax_amount: Money;
   total: Money;
-  total_cogs: Money;
-  gross_profit: Money;
+  total_cogs: Money | null;
+  gross_profit: Money | null;
   amount_paid: Money;
   change_amount: Money;
   notes: string | null;
@@ -114,6 +147,20 @@ export type SaleDetail = {
   customer: string | null;
   customer_phone: string | null;
   vehicle: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  cancel_reason: string | null;
+  can_cancel: boolean;
+  can_return: boolean;
+  returns: {
+    id: number;
+    date: string;
+    user: string;
+    reason: string;
+    refund_method: string;
+    total: Money;
+    items: { item_name: string; quantity: number; restocked: boolean | null }[];
+  }[];
   items: {
     id: number;
     item_type: "product" | "service";
@@ -122,7 +169,8 @@ export type SaleDetail = {
     quantity: number;
     unit_price: Money;
     subtotal: Money;
-    cogs: Money;
+    cogs: Money | null;
+    returned: number;
   }[];
 };
 
@@ -150,8 +198,19 @@ export type Dashboard = {
 export type SalesReport = {
   start_date: string;
   end_date: string;
-  summary: { transactions: number; revenue: Money; cogs: Money; gross_profit: Money };
+  summary: { transactions: number; revenue: Money; cogs: Money; gross_profit: Money; refunded: Money };
   daily_chart: DailySales[];
+  returns: {
+    id: number;
+    sale_id: number;
+    invoice_number: string;
+    date: string;
+    user: string;
+    reason: string;
+    refund_method: string;
+    total: Money;
+    gross_profit: Money;
+  }[];
   sales: Page<{
     id: number;
     invoice_number: string;
@@ -174,6 +233,7 @@ export type ProfitLoss = {
     net_sales: Money;
     cogs: Money;
     gross_profit: Money;
+    refunded: Money;
   };
   breakdown: { product_revenue: Money; product_cogs: Money; service_revenue: Money };
 };
@@ -186,11 +246,13 @@ export type StockReport = {
 export type Cashflow = {
   start_date: string;
   end_date: string;
-  summary: { cash_in: Money; cash_out: Money; net: Money; gross_profit: Money; sales: Money; purchases: Money };
+  summary: { cash_in: Money; cash_out: Money; net: Money; refunded: Money; gross_profit: Money; sales: number; purchases: number };
   chart: { date: string; cash_in: Money; cash_out: Money; net: Money }[];
   transactions: {
     id: number;
-    direction: "in" | "out";
+    kind: "sale" | "purchase" | "return";
+    /** Penjualan atau pembelian asal baris ini. */
+    link_id: number;
     date: string;
     reference: string;
     party: string | null;

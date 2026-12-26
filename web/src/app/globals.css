@@ -1,14 +1,46 @@
 @import "tailwindcss";
 
-@theme inline {
-  --font-sans: "Segoe UI", Roboto, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --color-chart-1: #2a78d6;
-  --color-chart-2: #eb6834;
+/*
+ * Garasi malam. Warna mengikuti lampu panel motor, dan artinya tetap:
+ * lamp = halogen (tindakan utama, peringatan), beam = lampu jauh (tautan, info),
+ * go = netral (berhasil), oil = lampu oli (salah, hapus).
+ */
+@theme {
+  --font-sans: var(--font-saira), "Segoe UI", system-ui, sans-serif;
+
+  --color-ground: #0f1215;
+  --color-panel: #191d22;
+  --color-raised: #252b32;
+  --color-line: #333b44;
+  --color-edge: #6f7a86;
+  --color-ink: #f4f1ea;
+  --color-soft: #d3d1ca;
+  --color-muted: #a4abb3;
+  --color-lamp: #ffc34d;
+  --color-lamp-ink: #1f1503;
+  --color-beam: #86b8ff;
+  --color-go: #5fdc96;
+  --color-oil: #ff8472;
+  --color-oil-solid: #c23420;
+  --color-chart-1: #c98500;
+  --color-chart-2: #3987e5;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-needle: linear(0, 0.035 2.1%, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.077, 1.121, 1.149 24.3%, 1.163, 1.154 29.9%, 1.051 39.6%, 0.991, 0.974 53.8%, 0.997 69.8%, 1.004 83.8%, 1);
 }
 
 @layer base {
   html {
-    color-scheme: light;
+    color-scheme: dark;
+    accent-color: var(--color-lamp);
+    scrollbar-color: var(--color-line) transparent;
+    background: var(--color-ground);
+  }
+
+  h1,
+  h2,
+  strong {
+    font-stretch: 112%;
   }
 
   button:not(:disabled),
@@ -17,49 +49,488 @@
     cursor: pointer;
   }
 
+  button {
+    touch-action: manipulation;
+  }
+
+  ::selection {
+    background: var(--color-lamp);
+    color: var(--color-lamp-ink);
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-blue-600);
+    outline: 2px solid var(--color-beam);
     outline-offset: 2px;
   }
 }
 
 @layer components {
   .field {
-    @apply block min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-500 disabled:bg-gray-100;
+    @apply block min-h-11 w-full rounded-lg border border-edge bg-ground px-3 py-2 text-base text-ink placeholder:text-muted disabled:bg-raised;
+    transition: border-color 160ms ease-out;
+  }
+
+  .field:focus-visible {
+    border-color: var(--color-lamp);
+    outline: 2px solid var(--color-lamp);
+    outline-offset: 0;
   }
 
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45;
+    transition:
+      transform 260ms var(--ease-out),
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      box-shadow 260ms ease-out;
+  }
+
+  /* Umpan balik muncul saat ditekan, bukan saat dilepas. */
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 60ms;
   }
 
   .btn-primary {
-    @apply bg-blue-600 text-white hover:bg-blue-700;
+    @apply bg-lamp text-lamp-ink;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: #ffd072;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.45),
+      0 6px 28px -8px rgb(255 195 77 / 0.55);
   }
 
   .btn-secondary {
-    @apply border-gray-300 bg-white text-gray-800 hover:bg-gray-100;
+    @apply border-line bg-raised text-ink hover:border-edge;
   }
 
   .btn-danger {
-    @apply bg-red-600 text-white hover:bg-red-700;
+    @apply bg-oil-solid text-white hover:bg-[#d23c26];
   }
 
   .btn-ghost {
-    @apply text-blue-700 hover:bg-blue-50;
+    @apply text-beam hover:bg-beam/12;
   }
 
   .card {
-    @apply rounded-2xl border border-gray-200 bg-white;
+    @apply rounded-xl border border-line bg-panel;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+
+  /* Struk tetap kertas: tinta gelap di atas putih. */
+  .paper {
+    --color-ink: #17191c;
+    --color-line: #8d9197;
+    color: var(--color-ink);
+    background: #fdfcf8;
   }
 }
 
-/* Struk mengikuti lebar kertas printer kasir (58 mm atau 80 mm). */
+/* Angka berputar seperti odometer. Angka aslinya dibaca pembaca layar dari teks tersembunyi. */
+@layer components {
+  .odometer {
+    display: inline-flex;
+    line-height: 1.2;
+    white-space: pre;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .odometer-digit {
+    height: 1.2em;
+    overflow: clip;
+  }
+
+  .odometer-digit::before {
+    content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+    display: block;
+    white-space: pre;
+    text-align: center;
+    transform: translateY(calc(var(--digit) * -10%));
+    transition: transform 360ms var(--ease-out);
+  }
+
+  @starting-style {
+    .odometer-digit::before {
+      transform: translateY(0);
+    }
+  }
+}
+
+/* Panel instrumen: kunci kontak diputar, jarum menyapu penuh, semua lampu diperiksa, lalu turun ke angka sebenarnya. */
+@layer components {
+  .needle {
+    transform: rotate(var(--angle));
+    transform-origin: 160px 160px;
+    animation: needle-sweep 1700ms both;
+  }
+
+  .gauge-arc {
+    stroke-dasharray: var(--share) 100;
+    animation: arc-sweep 1700ms both;
+  }
+
+  .telltale {
+    animation: bulb-check 1300ms ease-out backwards;
+  }
+
+  .bar {
+    transform-origin: bottom;
+    animation: bar-rise 700ms var(--ease-out) backwards;
+    animation-delay: calc(var(--index) * 14ms);
+  }
+
+  .level {
+    transform-origin: left;
+    animation: level-fill 800ms var(--ease-out) 200ms backwards;
+  }
+}
+
+@keyframes needle-sweep {
+  0% {
+    transform: rotate(-135deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1);
+  }
+  40% {
+    transform: rotate(135deg);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.15, 1);
+  }
+  88% {
+    transform: rotate(calc(var(--angle) - 2.5deg));
+    animation-timing-function: ease-out;
+  }
+}
+
+@keyframes arc-sweep {
+  0% {
+    stroke-dasharray: 0 100;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1);
+  }
+  40% {
+    stroke-dasharray: 100 100;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.15, 1);
+  }
+}
+
+@keyframes bulb-check {
+  0% {
+    color: var(--color-line);
+  }
+  15%,
+  70% {
+    color: var(--color-lamp);
+  }
+}
+
+@keyframes bar-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes level-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Cahaya lampu depan yang jatuh ke lantai garasi, di belakang isi halaman. */
+.garage {
+  background: radial-gradient(64rem 26rem at 62% -9rem, rgb(255 203 110 / 0.13), transparent 72%) no-repeat;
+}
+
+/* Judul halaman tersapu cahaya lampu depan satu kali. */
+.lit {
+  background: linear-gradient(100deg, var(--color-ink) 42%, var(--color-lamp) 50%, var(--color-ink) 58%) 0 0 / 300% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: headlight-pass 1100ms var(--ease-out) both;
+}
+
+@keyframes headlight-pass {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.wheel-spin {
+  animation: wheel-spin 850ms linear infinite;
+}
+
+@keyframes wheel-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.light-streak {
+  position: fixed;
+  top: -2px;
+  left: -48px;
+  z-index: 60;
+  width: 96px;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent, var(--color-lamp) 70%, #fff6e0);
+  box-shadow: 0 0 18px 2px rgb(255 195 77 / 0.5);
+  pointer-events: none;
+}
+
+/* Kartu barang menyala dari titik yang ditekan. */
+.tile {
+  transition:
+    transform 320ms var(--ease-out),
+    border-color 160ms ease-out,
+    background-color 420ms ease-out;
+}
+
+.tile:hover:not(:disabled) {
+  border-color: var(--color-edge);
+}
+
+.tile:active:not(:disabled) {
+  transform: scale(0.97);
+  border-color: var(--color-lamp);
+  background-color: #3a3222;
+  transition-duration: 50ms;
+}
+
+.count-in {
+  animation: count-in 320ms var(--ease-out);
+}
+
+@keyframes count-in {
+  from {
+    transform: scale(1.5);
+  }
+}
+
+.line-in {
+  animation: line-in 380ms var(--ease-out);
+}
+
+@keyframes line-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+.notice-in {
+  animation: notice-in 300ms var(--ease-out);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Struk keluar dari celah printer. */
+.paper-feed {
+  animation: paper-feed 1100ms cubic-bezier(0.3, 0.1, 0.25, 1) both;
+}
+
+@keyframes paper-feed {
+  from {
+    transform: translateY(-101%);
+  }
+}
+
+/* Halaman masuk */
+.login-beam {
+  background:
+    radial-gradient(60rem 34rem at -6% 4%, rgb(255 214 140 / 0.34), transparent 70%),
+    conic-gradient(from 96deg at -4% 2%, transparent 0deg, rgb(255 224 170 / 0.15) 14deg, rgb(255 224 170 / 0.09) 30deg, transparent 50deg);
+  mix-blend-mode: screen;
+  opacity: 0.85;
+  transition: opacity 450ms ease-in;
+  animation: lamp-strike 1100ms ease-out backwards;
+}
+
+[data-phase="go"] .login-beam {
+  opacity: 1;
+}
+
+@keyframes lamp-strike {
+  0%,
+  18% {
+    opacity: 0;
+  }
+  26% {
+    opacity: 0.5;
+  }
+  36% {
+    opacity: 0.25;
+  }
+}
+
+.login-flood {
+  background: radial-gradient(circle at 30% 30%, #fff3d6, #ffc34d);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms ease-in;
+}
+
+[data-phase="go"] .login-flood {
+  opacity: 0.35;
+}
+
+.login-panel > * {
+  animation: login-rise 800ms var(--ease-out) backwards;
+}
+
+.login-panel > :nth-child(1) {
+  animation-delay: 260ms;
+}
+
+.login-panel > :nth-child(2) {
+  animation-delay: 360ms;
+}
+
+@keyframes login-rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+
+/* Dialog muncul dari kedalaman, bukan sekadar memudar. */
+dialog {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 200ms ease-out,
+    transform 340ms var(--ease-out);
+}
+
+dialog::backdrop {
+  background: rgb(5 7 9 / 0.72);
+  transition: opacity 200ms ease-out;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(18px) scale(0.965);
+  }
+
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+dialog[data-closing] {
+  opacity: 0;
+  transform: translateY(18px) scale(0.965);
+  transition-duration: 130ms;
+}
+
+dialog[data-closing]::backdrop {
+  opacity: 0;
+  transition-duration: 130ms;
+}
+
+/* Perpindahan halaman. Klik tetap diterima selama animasi. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(shell-menu),
+::view-transition-group(shell-bar) {
+  animation: none;
+  z-index: 10;
+}
+
+::view-transition-old(.page-exit) {
+  animation: page-out 110ms ease-in both;
+}
+
+::view-transition-new(.page-enter) {
+  animation: page-in 380ms var(--ease-out) 50ms both;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+
+  .wheel-spin {
+    animation: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-line: #8b95a0;
+    --color-muted: #d3d1ca;
+  }
+}
+
+/* Cetakan selalu tinta gelap di atas putih. Struk mengikuti lebar kertas printer kasir (58 mm atau 80 mm). */
 @media print {
   @page {
     margin: 3mm;
   }
 
-  body {
-    background: white !important;
+  :root {
+    --color-ground: #fff;
+    --color-panel: #fff;
+    --color-raised: #fff;
+    --color-ink: #000;
+    --color-soft: #000;
+    --color-muted: #333;
+    --color-line: #999;
+    --color-lamp: #000;
+    --color-beam: #000;
+    --color-go: #000;
+    --color-oil: #000;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  .garage,
+  .paper {
+    background: none;
+  }
+
+  *,
+  ::before {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .lit {
+    background: none;
+    color: #000;
   }
 }

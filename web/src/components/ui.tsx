@@ -2,13 +2,16 @@ import Form from "next/form";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
+import { Rolling } from "./rolling";
 
 export function PageHeader({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
   return (
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-bold text-balance">{title}</h1>
-        {note && <p className="mt-1 text-sm text-gray-600">{note}</p>}
+        <h1 key={title} className="lit text-2xl font-bold tracking-tight text-balance sm:text-3xl">
+          {title}
+        </h1>
+        {note && <p className="mt-1 text-sm text-muted">{note}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </header>
@@ -17,26 +20,28 @@ export function PageHeader({ title, note, children }: { title: string; note?: Re
 
 export function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="card p-4">
-      <dt className="text-sm text-gray-600">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold break-words">{value}</dd>
-      {note && <dd className="mt-1 text-sm text-gray-600">{note}</dd>}
+    <div className="card @container p-4">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="mt-1 text-[clamp(1rem,11cqi,1.6rem)] font-semibold">
+        <Rolling value={value} />
+      </dd>
+      {note && <dd className="mt-1 text-sm text-muted">{note}</dd>}
     </div>
   );
 }
 
 export function Stats({ children }: { children: ReactNode }) {
-  return <dl className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">{children}</dl>;
+  return <dl className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">{children}</dl>;
 }
 
 export function Alert({ tone = "error", children }: { tone?: "error" | "warning" | "success"; children: ReactNode }) {
   const tones = {
-    error: "border-red-200 bg-red-50 text-red-800",
-    warning: "border-amber-200 bg-amber-50 text-amber-900",
-    success: "border-green-200 bg-green-50 text-green-900",
+    error: "border-oil/40 bg-oil/12 text-oil",
+    warning: "border-lamp/40 bg-lamp/12 text-lamp",
+    success: "border-go/40 bg-go/12 text-go",
   };
   return (
-    <p role={tone === "error" ? "alert" : "status"} className={`rounded-xl border px-3 py-2 text-sm ${tones[tone]}`}>
+    <p role={tone === "error" ? "alert" : "status"} className={`notice-in rounded-lg border px-3 py-2 text-sm font-medium ${tones[tone]}`}>
       {children}
     </p>
   );
@@ -44,13 +49,13 @@ export function Alert({ tone = "error", children }: { tone?: "error" | "warning"
 
 export function Badge({ tone = "gray", children }: { tone?: "gray" | "green" | "red" | "blue"; children: ReactNode }) {
   const tones = {
-    gray: "bg-gray-100 text-gray-700",
-    green: "bg-green-100 text-green-800",
-    red: "bg-red-100 text-red-800",
-    blue: "bg-blue-100 text-blue-800",
+    gray: "bg-line text-soft",
+    green: "bg-go/15 text-go",
+    red: "bg-oil/15 text-oil",
+    blue: "bg-beam/15 text-beam",
   };
   return (
-    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${tones[tone]}`}>
+    <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -74,12 +79,12 @@ export function Table<T extends { id: number | string }>({
   rowKey?: (row: T) => string | number;
 }) {
   if (rows.length === 0) {
-    return <p className="card p-8 text-center text-gray-600">{empty}</p>;
+    return <p className="card p-8 text-center text-muted">{empty}</p>;
   }
   return (
     <div className="card overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
+        <thead className="border-b border-line bg-raised/50 text-muted">
           <tr>
             {columns.map((column) => (
               <th
@@ -92,9 +97,9 @@ export function Table<T extends { id: number | string }>({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-line">
           {rows.map((row) => (
-            <tr key={rowKey(row)} className="hover:bg-gray-50">
+            <tr key={rowKey(row)} className="transition-colors duration-150 hover:bg-raised/60">
               {columns.map((column) => (
                 <td
                   key={column.title}
@@ -136,7 +141,7 @@ export function Pagination({
       ) : (
         <span />
       )}
-      <span className="text-gray-600">
+      <span className="text-muted">
         Halaman {page.page} dari {last} ({page.total} data)
       </span>
       {page.page < last ? (
@@ -162,7 +167,7 @@ export function FilterBar({ path, children }: { path: string; children: ReactNod
 
 export function Labeled({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
-    <label className={`block text-sm font-medium text-gray-700 ${className ?? ""}`}>
+    <label className={`block text-sm font-medium text-soft ${className ?? ""}`}>
       <span className="mb-1 block">{label}</span>
       {children}
     </label>

@@ -59,7 +59,7 @@ export function StockButton({
             <fieldset className="grid grid-cols-2 gap-2">
               <legend className="sr-only">Cara mengubah stok</legend>
               {(["add", "set"] as const).map((value) => (
-                <label key={value} className="btn btn-secondary has-checked:border-blue-600 has-checked:bg-blue-50">
+                <label key={value} className="btn btn-secondary has-checked:border-lamp has-checked:bg-lamp/15 has-checked:text-lamp">
                   <input
                     type="radio"
                     name="mode"
@@ -88,7 +88,7 @@ export function StockButton({
                 Stok menjadi <strong>{number(result)}</strong> {product.unit}
               </p>
             )}
-            <p className="text-sm text-gray-600">Untuk barang yang dibeli dari supplier, catat lewat menu Pembelian.</p>
+            <p className="text-sm text-muted">Untuk barang yang dibeli dari supplier, catat lewat menu Pembelian.</p>
             {error && <Alert>{error}</Alert>}
             <button className="btn btn-primary w-full" disabled={pending}>
               {pending ? "Menyimpan…" : "Simpan stok"}

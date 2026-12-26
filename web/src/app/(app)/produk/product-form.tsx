@@ -142,11 +142,11 @@ export function ProductForm({ categories, product }: { categories: Category[]; p
         {barcodes.length > 0 && (
           <ul className="mt-2 flex flex-wrap gap-2">
             {barcodes.map((code) => (
-              <li key={code} className="flex items-center rounded-lg bg-gray-100 pl-3 text-sm">
+              <li key={code} className="flex items-center rounded-lg bg-raised pl-3 text-sm">
                 {code}
                 <button
                   type="button"
-                  className="grid size-10 place-items-center text-gray-600 hover:text-red-700"
+                  className="grid size-10 place-items-center text-muted hover:text-oil"
                   onClick={() => setBarcodes(barcodes.filter((item) => item !== code))}
                 >
                   <Icon name="close" className="size-4" />

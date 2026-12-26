@@ -19,7 +19,7 @@ function periods(dates: string[]) {
 }
 
 /** Batas atas sumbu yang bulat: 1, 2, atau 5 kali kelipatan sepuluh, dibagi empat garis. */
-function niceMax(value: number) {
+export function niceMax(value: number) {
   if (value <= 0) return 4;
   const step = value / 4;
   const power = 10 ** Math.floor(Math.log10(step));
@@ -62,7 +62,7 @@ export function PeriodBars({
           {title} per {monthly ? "bulan" : "hari"}
         </h2>
         {series.length > 1 && (
-          <ul className="flex gap-4 text-sm text-gray-600">
+          <ul className="flex gap-4 text-sm text-muted">
             {series.map((item) => (
               <li key={item.label} className="flex items-center gap-1.5">
                 <span className={`size-2.5 rounded-sm ${item.color}`} />
@@ -74,7 +74,7 @@ export function PeriodBars({
       </div>
 
       <div className="flex gap-2">
-        <div className="flex h-48 flex-col justify-between text-right text-xs text-gray-600 tabular-nums" aria-hidden="true">
+        <div className="flex h-48 flex-col justify-between text-right text-xs text-muted tabular-nums" aria-hidden="true">
           {ticks.map((tick) => (
             <span key={tick} className="-my-2 leading-4">
               {compactNumber(tick)}
@@ -85,7 +85,7 @@ export function PeriodBars({
           <div className="relative h-48">
             <div className="absolute inset-0 flex flex-col justify-between" aria-hidden="true">
               {ticks.map((tick) => (
-                <span key={tick} className="h-px bg-gray-200" />
+                <span key={tick} className="h-px bg-line" />
               ))}
             </div>
             <div className="absolute inset-0 flex">
@@ -93,31 +93,36 @@ export function PeriodBars({
                 <div
                   key={day}
                   tabIndex={0}
-                  className="group relative flex h-full min-w-0 flex-1 items-end justify-center gap-0.5 rounded hover:bg-gray-500/10 focus-visible:bg-gray-500/10"
+                  className="group relative flex h-full min-w-0 flex-1 items-end justify-center gap-0.5 rounded hover:bg-ink/8 focus-visible:bg-ink/8"
                 >
                   {series.map((item) => (
                     <span
                       key={item.label}
-                      className={`w-2/5 max-w-6 rounded-t ${item.color} group-hover:brightness-110`}
-                      style={{ height: `${(item.values[index] / top) * 100}%` }}
+                      className={`bar w-2/5 max-w-6 rounded-t ${item.color} group-hover:brightness-125`}
+                      style={
+                        {
+                          height: `${(Math.max(0, item.values[index]) / top) * 100}%`,
+                          "--index": index,
+                        } as React.CSSProperties
+                      }
                     />
                   ))}
                   <div
-                    className={`pointer-events-none absolute bottom-full z-10 mb-1 hidden rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs whitespace-nowrap shadow-lg group-hover:block group-focus-visible:block ${
+                    className={`pointer-events-none absolute bottom-full z-10 mb-1 hidden rounded-lg border border-edge bg-raised px-3 py-2 text-xs whitespace-nowrap shadow-lg group-hover:block group-focus-visible:block ${
                       index < dates.length / 3 ? "left-0" : index > (dates.length * 2) / 3 ? "right-0" : ""
                     }`}
                   >
-                    <p className="mb-1 text-gray-600">{label(day)}</p>
+                    <p className="mb-1 text-muted">{label(day)}</p>
                     {series.map((item) => (
                       <p key={item.label} className="flex items-center gap-1.5">
                         <span className={`h-0.5 w-3 ${item.color}`} />
                         <strong>{rupiah(item.values[index])}</strong>
-                        <span className="text-gray-600">{item.label}</span>
+                        <span className="text-muted">{item.label}</span>
                       </p>
                     ))}
                     {details.map((item) => (
                       <p key={item.label}>
-                        <strong>{item.format(item.values[index])}</strong> <span className="text-gray-600">{item.label}</span>
+                        <strong>{item.format(item.values[index])}</strong> <span className="text-muted">{item.label}</span>
                       </p>
                     ))}
                   </div>
@@ -125,7 +130,7 @@ export function PeriodBars({
               ))}
             </div>
           </div>
-          <div className="mt-1 flex text-xs text-gray-600" aria-hidden="true">
+          <div className="mt-1 flex text-xs text-muted" aria-hidden="true">
             {dates.map((day, index) => (
               <span key={day} className="flex min-w-0 flex-1 justify-center whitespace-nowrap">
                 {index % labelEvery === 0 ? label(day) : ""}
@@ -136,10 +141,10 @@ export function PeriodBars({
       </div>
 
       <details className="mt-3 text-sm">
-        <summary className="py-1 text-blue-700">Lihat sebagai tabel</summary>
+        <summary className="py-1 text-beam">Lihat sebagai tabel</summary>
         <div className="mt-2 max-h-72 overflow-auto">
           <table className="w-full text-left">
-            <thead className="text-gray-600">
+            <thead className="text-muted">
               <tr>
                 <th className="py-1 pr-4 font-medium">{monthly ? "Bulan" : "Tanggal"}</th>
                 {[...series, ...details].map((item) => (
@@ -151,7 +156,7 @@ export function PeriodBars({
             </thead>
             <tbody className="tabular-nums">
               {dates.map((day, index) => (
-                <tr key={day} className="border-t border-gray-100">
+                <tr key={day} className="border-t border-line">
                   <td className="py-1 pr-4">{label(day)}</td>
                   {series.map((item) => (
                     <td key={item.label} className="py-1 pl-4 text-right">

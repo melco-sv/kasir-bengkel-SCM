@@ -26,7 +26,7 @@ export function MoneyInput({
 }: Omit<ComponentProps<"input">, "value" | "onChange"> & { value: string; onChange: (value: string) => void }) {
   return (
     <span className="relative block">
-      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base font-normal text-gray-600">
+      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base font-normal text-muted">
         Rp
       </span>
       <input

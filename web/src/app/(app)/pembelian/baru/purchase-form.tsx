@@ -40,7 +40,7 @@ export function PurchaseForm({
 
   function add(product: CatalogProduct) {
     // Produk baru belum punya harga beli; dibiarkan kosong supaya wajib diisi, bukan tersimpan sebagai Rp 0.
-    const price = Number(product.purchase_price) > 0 ? product.purchase_price : "";
+    const price = product.purchase_price && Number(product.purchase_price) > 0 ? product.purchase_price : "";
     setRows((current) =>
       current.some((row) => row.product.id === product.id)
         ? current.map((row) =>
@@ -153,19 +153,19 @@ export function PurchaseForm({
               />
             </Labeled>
             {found.length > 0 && (
-              <ul className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
+              <ul className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-xl border border-edge bg-raised shadow-xl">
                 {found.map((product) => (
                   <li key={product.id}>
                     <button
                       type="button"
-                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-blue-50"
+                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-beam/12"
                       onClick={() => add(product)}
                     >
                       <span>
                         <span className="font-medium">{product.name}</span>{" "}
-                        <span className="text-sm text-gray-600">{product.code}</span>
+                        <span className="text-sm text-muted">{product.code}</span>
                       </span>
-                      <span className="text-sm whitespace-nowrap text-gray-600">Stok {product.stock}</span>
+                      <span className="text-sm whitespace-nowrap text-muted">Stok {product.stock}</span>
                     </button>
                   </li>
                 ))}
@@ -174,7 +174,7 @@ export function PurchaseForm({
           </div>
 
           {unknown.length > 0 && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-lamp/40 bg-lamp/12 p-3 text-sm text-lamp">
               <span className="flex-1">
                 {unknown.length} barcode belum dikenal: <strong className="break-all">{unknown.join(", ")}</strong>
               </span>
@@ -188,18 +188,18 @@ export function PurchaseForm({
           )}
 
           {rows.length === 0 ? (
-            <p className="py-8 text-center text-gray-600">Belum ada barang.</p>
+            <p className="py-8 text-center text-muted">Belum ada barang.</p>
           ) : (
-            <ul className="mt-4 divide-y divide-gray-100">
+            <ul className="mt-4 divide-y divide-line">
               {rows.map((row) => (
                 <li key={row.product.id} className="grid grid-cols-[1fr_auto] items-end gap-3 py-3 md:grid-cols-[1fr_7rem_12rem_9rem_auto]">
                   <span className="self-center">
                     <span className="block font-medium">{row.product.name}</span>
-                    <span className="text-sm text-gray-600">{row.product.code}</span>
+                    <span className="text-sm text-muted">{row.product.code}</span>
                   </span>
                   <button
                     type="button"
-                    className="btn px-2.5 text-red-700 hover:bg-red-50 md:order-last"
+                    className="btn px-2.5 text-oil hover:bg-oil/12 md:order-last"
                     onClick={() => setRows(rows.filter((item) => item !== row))}
                   >
                     <Icon name="trash" />
@@ -315,7 +315,7 @@ function LinkDialog({
         }}
       >
         <fieldset>
-          <legend className="mb-1 text-sm font-medium text-gray-700">Barcode untuk produk yang sama</legend>
+          <legend className="mb-1 text-sm font-medium text-soft">Barcode untuk produk yang sama</legend>
           {codes.map((code) => (
             <label key={code} className="flex min-h-10 items-center gap-3">
               <input
@@ -333,7 +333,7 @@ function LinkDialog({
         <fieldset className="grid grid-cols-2 gap-2">
           <legend className="sr-only">Tujuan</legend>
           {[false, true].map((value) => (
-            <label key={String(value)} className="btn btn-secondary has-checked:border-blue-600 has-checked:bg-blue-50">
+            <label key={String(value)} className="btn btn-secondary has-checked:border-lamp has-checked:bg-lamp/15 has-checked:text-lamp">
               <input type="radio" name="kind" className="sr-only" checked={isNew === value} onChange={() => setIsNew(value)} />
               {value ? "Produk baru" : "Produk yang ada"}
             </label>

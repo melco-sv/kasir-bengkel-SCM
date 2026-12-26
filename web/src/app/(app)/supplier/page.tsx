@@ -43,7 +43,7 @@ export default async function SuppliersPage(props: PageProps<"/supplier">) {
             cell: (supplier) => (
               <>
                 <span className="font-medium">{supplier.name}</span>
-                {supplier.notes && <span className="block text-gray-600">{supplier.notes}</span>}
+                {supplier.notes && <span className="block text-muted">{supplier.notes}</span>}
               </>
             ),
           },
@@ -52,7 +52,7 @@ export default async function SuppliersPage(props: PageProps<"/supplier">) {
             cell: (supplier) => (
               <>
                 {supplier.phone ?? "-"}
-                {supplier.email && <span className="block text-gray-600">{supplier.email}</span>}
+                {supplier.email && <span className="block text-muted">{supplier.email}</span>}
               </>
             ),
           },

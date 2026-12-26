@@ -70,7 +70,7 @@ export function CustomerDialog({ onClose }: { onClose: () => void }) {
             <li key={vehicle.id}>
               <button type="button" className="btn btn-secondary w-full justify-between" onClick={() => choose(vehicles.customer, vehicle)}>
                 <span>{vehicle.plate_number}</span>
-                <span className="font-normal text-gray-600">
+                <span className="font-normal text-muted">
                   {vehicle.brand} {vehicle.model}
                 </span>
               </button>
@@ -124,17 +124,17 @@ export function CustomerDialog({ onClose }: { onClose: () => void }) {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
-            <ul className="max-h-72 divide-y divide-gray-100 overflow-y-auto">
-              {customers?.length === 0 && <li className="py-4 text-center text-gray-600">Tidak ada yang cocok.</li>}
+            <ul className="max-h-72 divide-y divide-line overflow-y-auto">
+              {customers?.length === 0 && <li className="py-4 text-center text-muted">Tidak ada yang cocok.</li>}
               {customers?.map((customer) => (
                 <li key={customer.id}>
                   <button
                     type="button"
-                    className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg px-2 text-left hover:bg-blue-50"
+                    className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg px-2 text-left hover:bg-beam/12"
                     onClick={() => pick(customer)}
                   >
                     <span className="font-medium">{customer.name}</span>
-                    <span className="text-sm text-gray-600">{customer.phone}</span>
+                    <span className="text-sm text-muted">{customer.phone}</span>
                   </button>
                 </li>
               ))}
